@@ -1,0 +1,20 @@
+# Secrets : seul .env.example est versionné.
+.env
+.env.*
+!.env.example
+
+# Build Maven
+target/
+
+# Node.js et Next.js (exclusions communes aux dépôts de l'équipe)
+node_modules/
+.next/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath

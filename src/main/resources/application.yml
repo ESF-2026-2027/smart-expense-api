@@ -1,0 +1,49 @@
+server:
+  port: ${APP_PORT:8080}
+
+spring:
+  application:
+    name: smart-expense
+  r2dbc:
+    url: r2dbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:smart-expense}
+    username: ${DB_USERNAME:smart-expense}
+    password: ${DB_PASSWORD:}
+  liquibase:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:smart-expense}
+    user: ${DB_USERNAME:smart-expense}
+    password: ${DB_PASSWORD:}
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  # Kafka, Redis et Elasticsearch : variables du .env listées dans FEATURES.md, lues par Spring Boot.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_GROUP_ID:smart-expense}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      # Redis sert de cache (FEATURES.md) : pas de dépôts Spring Data Redis.
+      repositories:
+        enabled: false
+  elasticsearch:
+    # Vide dans le .env tant que le DevOps ne l'a pas fourni : voir config/ElasticsearchConfiguration.
+    uris: ${ELASTICSEARCH_URI:http://localhost:9200}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+yowyob:
+  kernel:
+    base-url: ${KERNEL_BASE_URL:https://kernel-core.yowyob.com}
+    client-id: ${KERNEL_CLIENT_ID:smart-expense-1a79fcc5}
+    api-key: ${KERNEL_API_KEY:}
+    tenant-id: ${KERNEL_TENANT_ID:11111111-1111-1111-1111-111111111111}
+

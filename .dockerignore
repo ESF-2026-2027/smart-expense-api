@@ -1,0 +1,15 @@
+# Ce que Docker ne doit pas recevoir pour construire l'image : le Dockerfile fait « COPY . . »,
+# alors qu'il n'a besoin que de pom.xml et de src/.
+
+# Secrets locaux : le .env sert à l'IDE et à docker compose (env_file), jamais à la construction.
+**/.env
+**/.env.*
+
+# Produits de la construction locale : l'image recompile depuis les sources.
+target/
+
+# Dépôt Git et réglages des éditeurs.
+.git/
+.vscode/
+.idea/
+*.iml

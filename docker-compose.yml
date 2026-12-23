@@ -1,0 +1,33 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    env_file:
+      - .env
+    # Le .env sert aussi au lancement depuis l'IDE (base sur localhost). Dans Compose, le conteneur joint
+    # le service postgres par le réseau interne et écoute sur 8080, le port du healthcheck du Dockerfile.
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      APP_PORT: "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: "${DB_NAME:-smart-expense}"
+      POSTGRES_USER: "${DB_USERNAME:-smart-expense}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-dev-password}"
+    # Publié pour les outils (psql, DBeaver), sur localhost seulement et hors de 5432, souvent déjà pris
+    # par un PostgreSQL installé ou un autre projet. L'application n'en a pas besoin.
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-smart-expense} -d ${DB_NAME:-smart-expense}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+

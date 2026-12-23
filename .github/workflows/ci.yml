@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  # Chaque branche de travail est testée à chaque push, et chaque PR vers main aussi.
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Enforce shared production infrastructure
+        run: bash scripts/check-production-compose.sh . docker-compose.prod.yml app smart-expense
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Test
+        run: mvn -q verify

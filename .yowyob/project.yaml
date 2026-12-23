@@ -1,0 +1,50 @@
+project:
+  name: smart-expense
+  type: kernel-consumer
+  architecture: hexagonal
+  standardVersion: 0.1.0
+  blueprint: backend-spring-hexagonal
+  blueprintVersion: 0.1.0
+  repository:
+    organization: ESF-2026-2027
+    branch: main
+
+runtime:
+  language: java
+  java: 21
+  springBoot: 4.0.6
+  buildTool: maven
+
+stack:
+  web: webflux
+  persistence: r2dbc
+  database: postgresql
+  migration: liquibase
+  cache: redis
+  messaging: kafka
+  search: elasticsearch
+
+infrastructure:
+  network: yowyob
+  capabilities:
+    postgresql: shared
+    redis: shared
+    kafka: shared
+    elasticsearch: external
+    minio: disabled
+deployment:
+  mode: docker-compose
+  domain: demo.yowyob.com
+  pathPrefix: /smartexpense-api
+
+kernel:
+  enabled: true
+  baseUrl: https://kernel-core.yowyob.com
+  tenantId: 11111111-1111-1111-1111-111111111111
+  clientId: smart-expense-1a79fcc5
+  consumedServices:
+    - ROLES
+    - AUTH
+    - NOTIFICATION
+    - ORGANIZATION
+    - FILE
