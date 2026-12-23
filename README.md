@@ -1,35 +1,435 @@
-# smart-expense
+# SmartExpense — API (`smart-expense-api`)
 
-Projet généré par Yowyob Initializr.
+Backend de **SmartExpense**, le module de gestion des dépenses qui remplace la maquette FinancialHub.
+Il s'appuie sur le Kernel-Core de Yowyob pour l'authentification, les organisations, les rôles, les
+notifications et les fichiers.
 
-## Stack
+Le projet a été généré par yow_devstarter (Yowyob Initializr). Le générateur a fourni la structure, la
+configuration et des clients Kernel génériques. Le métier, la sécurité et l'usage réel de Kafka, Redis
+et Elasticsearch sont à écrire par l'équipe.
 
-- Java 21
-- Spring Boot 4.0.6
-- Architecture hexagonale
-- Web: webflux
-- Persistence: r2dbc
-- Features: postgresql,openapi,actuator,kafka,elasticsearch,redis,docker,kernel-client,github-actions,liquibase
+Dépôt jumeau : [smart-expense-frontend](https://github.com/ESF-2026-2027/smart-expense-frontend), l'interface Next.js.
 
-## Démarrer
+## En bref
+
+1. Accepter l'invitation à l'organisation GitHub `ESF-2026-2027`, puis installer les [prérequis](#3-prérequis).
+2. Cloner le dépôt et copier `.env.example` en `.env` ([§ 4.1 et 4.2](#4-installation-pas-à-pas)).
+3. Lancer PostgreSQL et Redis dans Docker, puis adapter le `.env` ([§ 4.3 et 4.4](#43-lancer-postgresql-et-redis)).
+4. Charger le `.env` et lancer `mvn spring-boot:run` ([§ 4.5](#45-charger-le-env-et-lancer-lapplication)).
+5. Vérifier sur http://localhost:8080/actuator/health et http://localhost:8080/swagger-ui.html ([§ 4.6](#46-vérifier)).
+6. Travailler sur sa propre branche, jamais sur `main`, et ouvrir une pull request vers `main` ([§ 9](#9-travailler-en-équipe)).
+
+## Sommaire
+
+1. [État du projet](#1-état-du-projet)
+2. [Pile technique](#2-pile-technique)
+3. [Prérequis](#3-prérequis)
+4. [Installation pas à pas](#4-installation-pas-à-pas)
+5. [Variables d'environnement](#5-variables-denvironnement)
+6. [Architecture et organisation du code](#6-architecture-et-organisation-du-code)
+7. [Tests, couverture et intégration continue](#7-tests-couverture-et-intégration-continue)
+8. [Kernel Yowyob](#8-kernel-yowyob)
+9. [Travailler en équipe](#9-travailler-en-équipe)
+10. [Docker](#10-docker)
+11. [Production Yowyob](#11-production-yowyob)
+12. [Dépannage](#12-dépannage)
+13. [Documents de référence](#13-documents-de-référence)
+
+## 1. État du projet
+
+Situation au 23 décembre 2026.
+
+**Ce qui fonctionne**
+
+- L'application démarre avec un PostgreSQL et un Redis locaux ; Liquibase crée le schéma au démarrage.
+- Santé (`/actuator/health`, sondes `liveness` et `readiness`) et documentation OpenAPI (Swagger UI).
+- L'exemple généré `/api/sample-items` (GET et POST).
+- Les clients Kernel génériques : roles, auth, notification, organization, file.
+- Kafka, Redis et Elasticsearch : dépendances et variables en place.
+- La CI GitHub Actions : tests et couverture à chaque push.
+
+**Ce qui reste à faire** (détail dans le document de répartition, § 13)
+
+- La sécurité : aucune vérification du jeton pour l'instant (Spring Security, lot A).
+- Le métier : aucun module encore (dépenses, budgets, validation…).
+- Les clients Kernel typés ; aucun client n'est encore appelé.
+- Le code qui utilise Kafka (événements eShop), Redis (cache) et Elasticsearch (recherche).
+- Les règles de protection de la branche `main`, pas encore actives.
+
+Le Kernel refuse pour l'instant nos identifiants : la ClientApplication attend la validation de son
+administrateur (voir [§ 8](#8-kernel-yowyob)).
+
+## 2. Pile technique
+
+| Élément | Version | Rôle |
+| --- | --- | --- |
+| Java | 21 | Compilé en `--release 21` : un JDK 21 ou plus récent convient |
+| Spring Boot | 4.0.6 | WebFlux (serveur réactif), validation, actuator |
+| PostgreSQL | 16 | Base de données, accédée en R2DBC (pilote réactif) |
+| Liquibase | celle de Spring Boot | Migrations du schéma, appliquées au démarrage par JDBC |
+| Redis | 7 | Cache, avec le client réactif |
+| Kafka | — | Messagerie : événements eShop et événements de dépense (à venir) |
+| Elasticsearch | — | Recherche multicritère (à venir, facultatif au démarrage) |
+| springdoc-openapi | 3.0.3 | Description OpenAPI et Swagger UI |
+| JaCoCo | 0.8.16 | Couverture des tests, avec un palier minimal |
+| Maven | 3.9 ou plus récent | Construction ; le dépôt n'a pas de wrapper `mvnw` |
+
+Le code suit une architecture hexagonale ([§ 6](#6-architecture-et-organisation-du-code)).
+
+## 3. Prérequis
+
+| Outil | Version | Vérifier avec |
+| --- | --- | --- |
+| Git | récent ; sous Windows, Git for Windows, qui inclut Git Credential Manager | `git --version` |
+| JDK | 21 ou plus récent ; Temurin 21 recommandé, c'est celui de la CI | `java -version` |
+| Maven | 3.9 ou plus récent | `mvn -v` |
+| Docker Desktop | récent | `docker version` |
+| IDE | VS Code avec l'« Extension Pack for Java », ou IntelliJ IDEA | — |
+| GitHub CLI (facultatif) | récent, pour les pull requests et la CI depuis le terminal | `gh --version` |
+
+`mvn -v` doit afficher Java 21 ou plus. Maven utilise le JDK désigné par `JAVA_HOME` ; si cette
+variable n'est pas définie, il prend le premier `java` du PATH, parfois un ancien Java 8. Sous Windows,
+définissez-la une fois pour toutes, puis rouvrez le terminal :
+
+```powershell
+[Environment]::SetEnvironmentVariable('JAVA_HOME', '<dossier de votre JDK 21 ou plus>', 'User')
+```
+
+L'IDE, lui, peut utiliser son propre JDK : un projet qui se lance depuis VS Code peut donc échouer
+avec `mvn` dans un terminal.
+
+Les dépôts sont privés. Acceptez d'abord l'invitation à l'organisation `ESF-2026-2027`, reçue par
+e-mail ou visible sur https://github.com/ESF-2026-2027. Au premier `git clone`, Git Credential Manager
+ouvre le navigateur pour vous connecter à GitHub. Hors de Windows, utilisez un jeton d'accès personnel
+ou une clé SSH.
+
+## 4. Installation pas à pas
+
+### 4.1 Cloner le dépôt
 
 ```bash
-cp .env.example .env
-mvn test
+git clone https://github.com/ESF-2026-2027/smart-expense-api.git
+cd smart-expense-api
+```
+
+### 4.2 Créer le fichier .env
+
+```bash
+cp .env.example .env              # Bash
+Copy-Item .env.example .env       # PowerShell
+```
+
+Le `.env` contient vos valeurs locales et les secrets : Git l'ignore, ne le commitez jamais.
+`.env.example` est le modèle commun, sans secret. Si vous ajoutez une variable, ajoutez-la aussi au
+modèle, sans sa valeur réelle, et prévenez l'équipe.
+
+### 4.3 Lancer PostgreSQL et Redis
+
+Les deux services tournent dans Docker. Les ports 5433 et 6380 évitent les ports par défaut (5432 et
+6379), souvent déjà pris sur un poste ; ils ne sont ouverts que sur `127.0.0.1`. Prenez d'autres ports
+si ceux-ci sont occupés, et reportez-les dans le `.env`.
+
+Remplacez `mot-de-passe-local` par un mot de passe de votre choix :
+
+```bash
+docker run -d --name smartexpense-postgres --restart unless-stopped \
+  -e POSTGRES_DB=smart-expense -e POSTGRES_USER=smart-expense -e POSTGRES_PASSWORD=mot-de-passe-local \
+  -p 127.0.0.1:5433:5432 -v smartexpense-postgres-data:/var/lib/postgresql/data \
+  postgres:16-alpine
+
+docker run -d --name smartexpense-redis --restart unless-stopped \
+  -p 127.0.0.1:6380:6379 -v smartexpense-redis-data:/data \
+  redis:7-alpine
+```
+
+Sous PowerShell, remplacez les `\` de fin de ligne par des accents graves (`` ` ``), ou écrivez chaque
+commande sur une seule ligne. `docker ps` doit ensuite montrer les deux conteneurs à l'état `Up`.
+
+Les conteneurs redémarrent avec Docker Desktop et gardent leurs données dans leurs volumes nommés.
+Le mot de passe de PostgreSQL est fixé à la première création du volume : le changer ensuite dans la
+commande n'a aucun effet.
+
+**Variante pour PostgreSQL** : `docker compose up -d postgres` lance le PostgreSQL décrit dans
+`docker-compose.yml`, sur `127.0.0.1:5434`, avec le mot de passe `DB_PASSWORD` du `.env` (ou
+`dev-password` s'il est vide). Ses données ne sont pas reprises après un `docker compose down`. Ce
+fichier ne lance pas Redis : gardez le conteneur `smartexpense-redis` ci-dessus.
+
+### 4.4 Adapter le .env
+
+Les valeurs du modèle visent l'infrastructure de Yowyob, pas votre poste. Modifiez au moins ces lignes :
+
+| Variable | Valeur du modèle | Valeur en local |
+| --- | --- | --- |
+| `DB_HOST` | `database` | `localhost` |
+| `DB_PORT` | `5432` | `5433` (`5434` avec la variante Compose) |
+| `DB_PASSWORD` | vide | le mot de passe choisi au § 4.3 |
+| `REDIS_HOST` | `redis-dev` | `localhost` |
+| `REDIS_PORT` | `6379` | `6380` |
+| `KERNEL_API_KEY` | vide | la clé que P1 vous transmet en message privé |
+
+Gardez les autres valeurs, en particulier `KERNEL_BASE_URL` et `KERNEL_TENANT_ID` ([§ 8](#8-kernel-yowyob)).
+Sans `KERNEL_API_KEY`, l'application démarre quand même ; seuls les appels au Kernel échouent. Chaque
+variable est décrite au [§ 5](#5-variables-denvironnement).
+
+### 4.5 Charger le .env et lancer l'application
+
+Spring Boot ne lit pas le fichier `.env` : il lit les variables d'environnement du processus. Chargez-les
+par l'une des méthodes suivantes.
+
+**VS Code** : créez `.vscode/launch.json`. Le dossier `.vscode/` est ignoré par Git, chacun crée le sien.
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "SmartExpense - backend (.env)",
+      "request": "launch",
+      "mainClass": "com.yowyob.smartexpense.SmartExpenseApplication",
+      "projectName": "smart-expense",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env"
+    }
+  ]
+}
+```
+
+Lancez ensuite « Exécuter et déboguer » (F5) avec la configuration « SmartExpense - backend (.env) ».
+
+**IntelliJ IDEA** : ouvrez le dossier comme projet Maven. Dans la configuration d'exécution de
+`SmartExpenseApplication`, chargez le `.env` avec l'extension EnvFile, ou recopiez les variables dans le
+champ « Environment variables ».
+
+**Terminal PowerShell** :
+
+```powershell
+Get-Content .env | Where-Object { $_ -match '^\s*[^#\s][^=]*=' } | ForEach-Object {
+  $nom, $valeur = $_ -split '=', 2
+  Set-Item "env:$($nom.Trim())" $valeur.Trim()
+}
 mvn spring-boot:run
 ```
 
-## Kernel
+Les variables ne valent que pour cette fenêtre PowerShell. PowerShell ne crée pas de variable vide :
+`ELASTICSEARCH_URI=` y disparaît, Spring vise alors `http://localhost:9200`, et `/actuator/health`
+répond DOWN alors que `readiness` reste UP. L'application fonctionne ; les autres méthodes n'ont pas ce
+défaut.
 
-Services consommés :
+**Terminal Bash** (Git Bash, Linux, macOS) :
 
-```text
-roles,auth,notification,organization,file
+```bash
+set -a; source <(tr -d '\r' < .env); set +a
+mvn spring-boot:run
 ```
 
-Renseigner les secrets réels dans l’environnement d’exécution, jamais dans Git.
+`tr` retire les fins de ligne Windows qu'un `.env` créé sous Windows peut contenir.
 
-## Production Yowyob
+Au premier lancement, Maven télécharge les dépendances : comptez quelques minutes. L'application écoute
+ensuite sur http://localhost:8080, ou sur le port `APP_PORT`.
+
+### 4.6 Vérifier
+
+```bash
+curl http://localhost:8080/actuator/health
+curl -H "X-Tenant-Id: 11111111-1111-1111-1111-111111111111" http://localhost:8080/api/sample-items
+```
+
+La première commande doit répondre `{"status":"UP",…}` : PostgreSQL et Redis sont joignables. La seconde
+répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows PowerShell, écrivez
+`curl.exe`, car `curl` seul y désigne `Invoke-WebRequest`.
+
+- Swagger UI : http://localhost:8080/swagger-ui.html
+- Description OpenAPI : http://localhost:8080/v3/api-docs
+
+## 5. Variables d'environnement
+
+| Variable | Rôle | Valeur du modèle | En local | Secret |
+| --- | --- | --- | --- | --- |
+| `APP_PORT` | Port HTTP de l'application | `8080` | `8080` | non |
+| `SPRING_PROFILES_ACTIVE` | Profil Spring | `local` | `local` | non |
+| `APP_HOST` | Domaine de production (Traefik) | `demo.yowyob.com` | inutilisée | non |
+| `APP_PATH_PREFIX` | Chemin de l'API derrière Traefik | `/smartexpense-api` | inutilisée | non |
+| `CONTAINER_NAME` | Nom du conteneur de production | `smart-expense` | inutilisée | non |
+| `DB_HOST` | Hôte PostgreSQL | `database` | `localhost` | non |
+| `DB_PORT` | Port PostgreSQL | `5432` | `5433` | non |
+| `DB_NAME` | Nom de la base | `smart-expense` | inchangée | non |
+| `DB_USERNAME` | Utilisateur PostgreSQL | `smart-expense` | inchangée | non |
+| `DB_PASSWORD` | Mot de passe PostgreSQL | vide | le vôtre | oui |
+| `REDIS_HOST` | Hôte Redis | `redis-dev` | `localhost` | non |
+| `REDIS_PORT` | Port Redis | `6379` | `6380` | non |
+| `REDIS_PASSWORD` | Mot de passe Redis | vide | vide | oui, en production |
+| `KAFKA_BOOTSTRAP_SERVERS` | Adresse de Kafka | `yowyob-shared-kafka:9092` | inchangée : aucun code ne s'y connecte encore | non |
+| `KAFKA_GROUP_ID` | Groupe de consommateurs Kafka | `smart-expense` | inchangée | non |
+| `ELASTICSEARCH_URI` | Adresse d'Elasticsearch | vide | vide : le contrôle de santé `elasticsearch` répond UNKNOWN | non |
+| `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Stockage MinIO, désactivé dans `.yowyob/infrastructure.yaml` | vides | vides | oui, pour les clés |
+| `KERNEL_BASE_URL` | Adresse du Kernel | `https://kernel-core.yowyob.com` | inchangée ([§ 8](#8-kernel-yowyob)) | non |
+| `KERNEL_CLIENT_ID` | Identifiant de notre ClientApplication | `smart-expense-1a79fcc5` | inchangée | non |
+| `KERNEL_API_KEY` | Clé de la ClientApplication | vide | fournie par P1 | **oui** |
+| `KERNEL_TENANT_ID` | Tenant | `11111111-1111-1111-1111-111111111111` (fictif) | inchangée, jusqu'au vrai tenant fourni par YowYob | non |
+
+- Le profil `local` n'a pas encore de fichier `application-local.yml`. Il servira notamment au
+  ContexteUtilisateur fictif, tant que la vérification du jeton n'est pas prête.
+- `FEATURES.md` cite aussi `SWAGGER_SERVER_URL` et `LIQUIBASE_ENABLED` : `application.yml` ne les lit
+  pas, les définir n'a aucun effet.
+- En production, ces valeurs viennent du Vault de Yowyob ([§ 11](#11-production-yowyob)).
+
+## 6. Architecture et organisation du code
+
+```text
+src/main/java/com/yowyob/smartexpense/
+├── SmartExpenseApplication.java      point d'entrée
+├── domain/model/                     objets métier, sans dépendance à Spring
+├── application/
+│   ├── port/in/                      cas d'usage offerts (interfaces et commandes)
+│   ├── port/out/                     besoins du métier (persistance, Kernel…)
+│   └── service/                      implémentation des cas d'usage
+├── adapter/
+│   ├── in/web/                       contrôleurs REST et format des erreurs
+│   ├── out/persistence/              R2DBC : entités, dépôts, adaptateurs des ports
+│   └── out/kernel/                   clients HTTP du Kernel
+└── config/                           configuration Spring
+src/main/resources/
+├── application.yml                   configuration, alimentée par les variables d'environnement
+└── db/changelog/db.changelog-master.yaml   migrations Liquibase
+src/test/java/…                       tests, dans la même arborescence
+```
+
+Les dépendances vont de l'extérieur vers le centre : `adapter` → `application` → `domain`. Le domaine
+n'importe ni Spring ni R2DBC, et un service ne connaît que des ports, jamais un adaptateur.
+
+**Ajouter une fonctionnalité**, dans cet ordre :
+
+1. le modèle dans `domain/model`, avec ses règles et leurs tests unitaires ;
+2. le cas d'usage dans `application/port/in`, et ses besoins dans `application/port/out` ;
+3. le service dans `application/service` ;
+4. la persistance dans `adapter/out/persistence`, avec un nouveau changeSet Liquibase ;
+5. le contrôleur dans `adapter/in/web`.
+
+L'exemple `SampleItem` montre ce découpage mais ne sert pas de modèle : il lit le tenant dans l'en-tête
+`X-Tenant-Id`, ce que nos règles interdisent. L'organisation et l'utilisateur viendront du jeton vérifié
+(ContexteUtilisateur, lot A). L'exemple sera supprimé dès que la première API `/depenses` fonctionnera.
+
+**Liquibase**
+
+- Le schéma ne change que par un nouveau changeSet. Ne modifiez jamais un changeSet déjà appliqué :
+  Liquibase vérifie sa somme de contrôle et l'application refuse alors de démarrer.
+- Ne renommez pas `001-initial-schema` ni son auteur `yowyob-initializr` : Liquibase identifie un
+  changeSet par ce couple et le rejouerait sur les bases existantes.
+- P3 (lot B) tient le schéma : prévenez-le avant d'ajouter ou de modifier une table.
+
+**Erreurs** : `ApiExceptionHandler` donne la même forme à toutes les réponses d'erreur (`success`,
+`status`, `error`, `message`, `details`, `timestamp`). Une erreur inattendue est journalisée côté serveur
+et renvoyée sans détail interne. Ce format doit passer à problem+json (P2).
+
+## 7. Tests, couverture et intégration continue
+
+```bash
+mvn test      # tests unitaires, sans base ni Redis
+mvn verify    # tests, rapport de couverture et contrôle du palier : ce que lance la CI
+```
+
+- Le rapport de couverture est écrit dans `target/site/jacoco/index.html`.
+- `mvn verify` échoue si la couverture des lignes est sous le palier `couverture.minimum` de `pom.xml` :
+  0.10 au sprint 0, 0.40 à la fin du sprint 2, 0.60 à la fin du sprint 4, 0.70 au sprint 6
+  (ENF-KSM-38). P10 relève le palier ; personne ne le baisse.
+
+| Workflow | Déclenchement | Ce qu'il fait |
+| --- | --- | --- |
+| `ci.yml` (job `test`) | chaque push, sur toute branche ; chaque pull request vers `main` | Vérifie le contrat de `docker-compose.prod.yml`, puis lance `mvn -q verify` avec Java 21 |
+| `docker-publish.yml` | push sur `main`, étiquette `v*.*.*`, ou lancement manuel | Construit l'image et la publie sur `ghcr.io/esf-2026-2027/smart-expense-api` (étiquettes `main` et `sha-…`) |
+| `deploy.yml` | lancement manuel seulement | Déploiement, en attente : le serveur et ses secrets ne sont pas prêts |
+
+Pour rejouer la CI sur votre poste (sous Windows, depuis Git Bash) :
+
+```bash
+bash scripts/check-production-compose.sh . docker-compose.prod.yml app smart-expense
+mvn -q verify
+```
+
+## 8. Kernel Yowyob
+
+Le backend appelle le Kernel par les clients de `adapter/out/kernel`. Chaque requête porte les en-têtes
+`X-Client-Id`, `X-Api-Key` et `X-Tenant-Id`, tirés des variables `KERNEL_*`. La liste des endpoints de
+chaque service est dans [API_USAGE.md](API_USAGE.md).
+
+| | Développement | Production |
+| --- | --- | --- |
+| Kernel | https://kernel-core-dev.yowyob.com | https://kernel-core.yowyob.com |
+| Portail de connexion (YowAuth) | https://auth-dev.yowyob.com | https://auth.yowyob.com |
+| Swagger du Kernel | https://kernel-core-dev.yowyob.com/swagger-ui/index.html | https://kernel-core.yowyob.com/swagger-ui/index.html |
+
+L'adresse `kernel-dev.yowyob.com` n'existe pas : n'utilisez que celles du tableau.
+
+**État de l'accès au 23 décembre 2026.** Notre ClientApplication `smart-expense-1a79fcc5` attend la
+validation de l'administrateur du Kernel. D'ici là, les deux Kernels répondent `401 invalid_client`
+(« Invalid client application credentials. ») à toute requête signée avec nos identifiants. C'est
+attendu, ce n'est pas une erreur de configuration. Travaillez avec le bouchon du Kernel que livre P1
+(lot A). P1 annoncera la validation et le Kernel, développement ou production, qui porte notre
+ClientApplication ; `KERNEL_BASE_URL` sera ajustée à ce moment-là.
+
+**Règles de sécurité**
+
+- `KERNEL_API_KEY` est un secret serveur : jamais dans Git, ni dans un journal, ni dans un message
+  public. P1 la transmet en message privé. Si elle fuit, prévenez P1 tout de suite pour la faire changer.
+- Aucun contrôleur ne lit l'organisation dans un en-tête ou un paramètre : elle vient du jeton vérifié.
+- Le navigateur n'appelle jamais le Kernel : il passe par le BFF du frontend.
+
+## 9. Travailler en équipe
+
+Les règles complètes sont dans le document de répartition des tâches ([§ 13](#13-documents-de-référence)).
+L'essentiel :
+
+```bash
+git switch main
+git pull
+git switch -c feat/s3-creation-depense
+# … modifications et commits …
+mvn -q verify
+git push -u origin feat/s3-creation-depense
+```
+
+Ouvrez ensuite une pull request vers `main` sur GitHub, ou avec `gh pr create --base main`.
+
+- **Jamais de push direct sur `main`.** Les règles de protection ne sont pas encore actives : c'est une
+  discipline d'équipe en attendant.
+- **Branches** : `<type>/<module>-<sujet>`, par exemple `feat/s3-creation-depense`,
+  `fix/k3-expiration-jeton` ou `docs/readme-installation`. Types : `feat`, `fix`, `test`, `refactor`,
+  `docs`, `chore`. Le module reprend les codes du plan (K1 à K4, S1 à S14, D1).
+- **Commits** : `type: description` en français, comme dans l'historique, par exemple
+  `feat: créer une dépense depuis le formulaire`.
+- **Revue** : une pull request est relue par un membre d'un autre lot. Elle n'est fusionnée que si la
+  CI (`test`) est verte et si le critère « terminé quand » du sprint est rempli.
+- **Mise à jour de la branche** : `git fetch origin`, puis `git merge origin/main`.
+- **Contrats partagés** (permission, format d'événement, API) : ils ne changent qu'avec leur garant, et
+  le changement est annoncé à tous. Une API modifiée est relue par P2 et P8, puis le client TypeScript
+  du frontend est régénéré.
+- **Fins de ligne** : sous Windows, Git convertit entre LF et CRLF (`core.autocrlf=true`). Les
+  avertissements « LF will be replaced by CRLF » sont normaux : le dépôt garde des fins de ligne LF.
+
+## 10. Docker
+
+`docker-compose.yml` sert à vérifier l'image en local :
+
+```bash
+docker compose up -d --build     # construit l'image, lance l'application et son PostgreSQL
+docker compose logs -f app       # suit le journal de l'application
+docker compose down              # arrête et supprime les conteneurs
+```
+
+- La première construction prend une dizaine de minutes : Maven télécharge toutes les dépendances dans
+  l'image, et recommence à chaque modification du code.
+- Le conteneur `app` lit le `.env`, mais rejoint PostgreSQL par le réseau interne de Compose
+  (`DB_HOST=postgres`, `DB_PORT=5432`). Ce PostgreSQL est publié sur `127.0.0.1:5434`.
+- Ce fichier ne lance pas Redis : `/actuator/health` y répond DOWN, alors que `readiness` reste UP.
+- L'application publiée sur le port 8080 entre en conflit avec celle lancée depuis l'IDE : arrêtez l'une
+  des deux.
+- `.dockerignore` écarte le `.env`, `target/`, `.git/` et les réglages des IDE : aucun secret n'entre
+  dans l'image.
+
+Pour le développement de tous les jours, préférez l'IDE avec les conteneurs du [§ 4.3](#43-lancer-postgresql-et-redis).
+
+## 11. Production Yowyob
 
 `docker-compose.yml` est réservé au développement local et peut lancer PostgreSQL. En production,
 utiliser exclusivement `docker-compose.prod.yml`. Les choix effectifs sont consignés dans
@@ -40,3 +440,39 @@ PostgreSQL, Redis, Kafka, Elasticsearch et MinIO. Seuls les services marqués `d
 Le `.env` de production n'est jamais commité. Un DevOps le crée avec le playbook
 `yowyob/deployment-platform/ansible/playbooks/provision-env.yml` à partir d'un Ansible Vault situé
 hors du dépôt. Seul `.env.example`, sans secret, est versionné.
+
+## 12. Dépannage
+
+| Symptôme | Cause probable | Solution |
+| --- | --- | --- |
+| `Repository not found` au `git clone` | Invitation à l'organisation non acceptée | Accepter l'invitation sur https://github.com/ESF-2026-2027, ou la demander |
+| `UnsupportedClassVersionError` … `class file versions up to 52.0` | Maven tourne sous Java 8 : `JAVA_HOME` n'est pas définie et un ancien Java passe en tête du PATH | Définir `JAVA_HOME` vers un JDK 21 ou plus récent ([§ 3](#3-prérequis)), rouvrir le terminal, vérifier `mvn -v` |
+| `release version 21 not supported` | Maven tourne sous un JDK plus ancien que 21 | Installer un JDK 21 ou plus récent et y faire pointer `JAVA_HOME` |
+| `mvn` introuvable | Maven n'est pas installé (le dépôt n'a pas de `mvnw`) | Installer Maven 3.9 ou plus récent |
+| Démarrage en échec, `Connection refused` vers PostgreSQL | Conteneur arrêté, ou `DB_HOST` et `DB_PORT` faux | `docker ps`, puis vérifier le `.env` |
+| `password authentication failed for user "smart-expense"` | `DB_PASSWORD` diffère du mot de passe fixé à la création du volume | Reprendre ce mot de passe, ou recréer le conteneur et son volume (les données sont perdues) |
+| `port is already allocated` au `docker run` | Port déjà pris sur le poste | Choisir un autre port dans la commande et dans le `.env` |
+| `Port 8080 was already in use` | Une autre application écoute sur 8080 | Mettre `APP_PORT=8081` dans le `.env`, ou arrêter l'autre application |
+| `/actuator/health` répond `503` et `DOWN` | Redis injoignable | Vérifier le conteneur `smartexpense-redis`, `REDIS_HOST` et `REDIS_PORT` |
+| `DOWN`, et `Elasticsearch health check failed` dans le journal | `ELASTICSEARCH_URI` absente au lieu de vide, par exemple après un chargement par PowerShell | Sans gravité : lancer depuis VS Code ou Bash pour retrouver `UNKNOWN` |
+| `elasticsearch` à `UNKNOWN` dans la santé | `ELASTICSEARCH_URI` est vide | Normal tant que l'Elasticsearch partagé n'est pas ouvert |
+| `400`, « Required header 'X-Tenant-Id' is not present. » | L'exemple `/api/sample-items` exige cet en-tête | Ajouter `-H "X-Tenant-Id: …"` (exemple seulement) |
+| Kernel : `401 invalid_client` | ClientApplication pas encore validée, ou clé erronée | Attendre l'annonce de P1 ; vérifier `KERNEL_API_KEY` |
+| `UnknownHostException` sur `kernel-dev.yowyob.com` | Adresse inexistante | Utiliser une adresse du tableau du [§ 8](#8-kernel-yowyob) |
+| Les valeurs du `.env` sont ignorées | Spring Boot ne lit pas le fichier `.env` | Le charger comme au [§ 4.5](#45-charger-le-env-et-lancer-lapplication) |
+| PowerShell : `Impossible de lier le paramètre « Headers »` (`Cannot bind parameter 'Headers'`) | `curl` y désigne `Invoke-WebRequest` | Écrire `curl.exe` |
+
+## 13. Documents de référence
+
+- **SmartExpense : répartition des tâches** : lots, qui fait quoi, calendrier, dépendances et règles de
+  travail.
+- **SmartExpense — Mise à jour : ce que yow_devstarter fournit vraiment** : écarts entre le projet généré
+  et le besoin, sécurité, configuration.
+
+Ces deux documents sont partagés avec l'équipe ; demandez le lien si vous ne l'avez pas.
+
+Dans le dépôt :
+
+- [API_USAGE.md](API_USAGE.md) : services et endpoints du Kernel consommés ;
+- [FEATURES.md](FEATURES.md) : options choisies à la génération, et leurs variables ;
+- `.yowyob/` : contrat de génération et d'infrastructure (`infrastructure.yaml`, `project.yaml`).
