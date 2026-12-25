@@ -12,7 +12,10 @@ import java.util.UUID;
  *
  * <p>Les champs suivent la configuration OpenID du Kernel : {@code sub}, {@code tenantId},
  * {@code organizationId}, {@code agencyId} et {@code permissions}. P1 les confirme sur un vrai
- * jeton.
+ * jeton, avec {@code GET /api/moi}.
+ *
+ * <p>Un cas d'utilisation commence par {@link #exiger(Permission)}, puis ne lit et n'écrit que
+ * les données de {@link #tenantId()} et {@link #organisationId()}.
  *
  * @param utilisateurId l'utilisateur, champ {@code sub} du jeton
  * @param tenantId le tenant de l'utilisateur
@@ -36,8 +39,24 @@ public record ContexteUtilisateur(
     permissions = permissions == null ? Set.of() : Set.copyOf(permissions);
   }
 
-  /** Indique si le jeton accorde cette permission. */
+  /** Indique si le jeton accorde cette permission, donnée par son code. */
   public boolean possede(String permission) {
     return permission != null && permissions.contains(permission);
+  }
+
+  /** Indique si le jeton accorde cette permission. */
+  public boolean possede(Permission permission) {
+    return permission != null && permissions.contains(permission.code());
+  }
+
+  /**
+   * Refuse l'action si le jeton n'accorde pas la permission.
+   *
+   * @throws AccesRefuseException traduite en 403 par l'API
+   */
+  public void exiger(Permission permission) {
+    if (!possede(permission)) {
+      throw new AccesRefuseException(permission);
+    }
   }
 }

@@ -1,0 +1,109 @@
+{
+  "platformCode": "smartexpense",
+  "platformName": "SmartExpense",
+  "permissions": [
+    {
+      "code": "smartexpense.depense.lire",
+      "name": "Consulter les dépenses",
+      "description": "Voir toutes les dépenses de l'organisation. Chacun voit toujours les siennes."
+    },
+    {
+      "code": "smartexpense.depense.saisir",
+      "name": "Saisir ses dépenses",
+      "description": "Saisir, modifier et soumettre ses propres dépenses."
+    },
+    {
+      "code": "smartexpense.depense.valider",
+      "name": "Valider les dépenses",
+      "description": "Valider ou rejeter une dépense soumise, avec un motif."
+    },
+    {
+      "code": "smartexpense.depense.annuler",
+      "name": "Annuler une dépense",
+      "description": "Annuler une dépense par une écriture de compensation."
+    },
+    {
+      "code": "smartexpense.justificatif.deposer",
+      "name": "Déposer un justificatif",
+      "description": "Joindre un justificatif à une dépense."
+    },
+    {
+      "code": "smartexpense.budget.lire",
+      "name": "Consulter les budgets",
+      "description": "Voir les budgets et leur situation."
+    },
+    {
+      "code": "smartexpense.budget.gerer",
+      "name": "Gérer les budgets",
+      "description": "Créer, modifier et clore les budgets."
+    },
+    {
+      "code": "smartexpense.categorie.gerer",
+      "name": "Gérer les catégories",
+      "description": "Créer et modifier les catégories de dépenses."
+    },
+    {
+      "code": "smartexpense.rapport.exporter",
+      "name": "Exporter les rapports",
+      "description": "Exporter les rapports et le tableau de bord."
+    },
+    {
+      "code": "smartexpense.journal.lire",
+      "name": "Consulter le journal",
+      "description": "Voir le journal des actions sensibles de l'organisation."
+    }
+  ],
+  "roles": [
+    {
+      "code": "SMARTEXPENSE_EMPLOYE",
+      "name": "Employé",
+      "description": "Saisit ses dépenses et leurs justificatifs.",
+      "permissions": [
+        "smartexpense.depense.saisir",
+        "smartexpense.justificatif.deposer"
+      ]
+    },
+    {
+      "code": "SMARTEXPENSE_GESTIONNAIRE",
+      "name": "Gestionnaire",
+      "description": "Valide ou rejette les dépenses de son équipe et suit les budgets.",
+      "permissions": [
+        "smartexpense.depense.saisir",
+        "smartexpense.justificatif.deposer",
+        "smartexpense.depense.lire",
+        "smartexpense.depense.valider",
+        "smartexpense.budget.lire"
+      ]
+    },
+    {
+      "code": "SMARTEXPENSE_CONTROLEUR",
+      "name": "Contrôleur financier",
+      "description": "Gère les budgets, annule les dépenses erronées, exporte et contrôle le journal.",
+      "permissions": [
+        "smartexpense.depense.lire",
+        "smartexpense.depense.annuler",
+        "smartexpense.budget.lire",
+        "smartexpense.budget.gerer",
+        "smartexpense.rapport.exporter",
+        "smartexpense.journal.lire"
+      ]
+    },
+    {
+      "code": "SMARTEXPENSE_ADMIN",
+      "name": "Administrateur SmartExpense",
+      "description": "Toutes les permissions de SmartExpense dans l'organisation.",
+      "permissions": [
+        "smartexpense.depense.lire",
+        "smartexpense.depense.saisir",
+        "smartexpense.depense.valider",
+        "smartexpense.depense.annuler",
+        "smartexpense.justificatif.deposer",
+        "smartexpense.budget.lire",
+        "smartexpense.budget.gerer",
+        "smartexpense.categorie.gerer",
+        "smartexpense.rapport.exporter",
+        "smartexpense.journal.lire"
+      ]
+    }
+  ]
+}

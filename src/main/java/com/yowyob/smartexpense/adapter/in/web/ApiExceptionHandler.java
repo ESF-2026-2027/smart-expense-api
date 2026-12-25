@@ -1,6 +1,6 @@
 package com.yowyob.smartexpense.adapter.in.web;
 
-import java.time.Instant;
+import com.yowyob.smartexpense.application.securite.AccesRefuseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebInputException;
 import reactor.core.publisher.Mono;
 
@@ -29,16 +30,7 @@ public class ApiExceptionHandler {
 
     /** Corps d'erreur commun : même forme quel que soit le cas, pour des clients prévisibles. */
     private static Map<String, Object> body(HttpStatus status, String message, Map<String, String> details) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("success", false);
-        payload.put("status", status.value());
-        payload.put("error", status.getReasonPhrase());
-        payload.put("message", message);
-        if (details != null && !details.isEmpty()) {
-            payload.put("details", details);
-        }
-        payload.put("timestamp", Instant.now().toString());
-        return payload;
+        return ReponseErreur.corps(status, message, details);
     }
 
     /** Validation d'un @RequestBody : on renvoie les champs fautifs, pas une trace. */
@@ -63,6 +55,29 @@ public class ApiExceptionHandler {
     public Mono<ResponseEntity<Map<String, Object>>> handleIllegalArgument(IllegalArgumentException exception) {
         return Mono.just(ResponseEntity.badRequest()
                 .body(body(HttpStatus.BAD_REQUEST, exception.getMessage(), null)));
+    }
+
+    /** Permission absente du jeton (matrice des permissions) : 403, avec la permission requise. */
+    @ExceptionHandler(AccesRefuseException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleAccesRefuse(AccesRefuseException exception) {
+        return Mono.just(ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(body(HttpStatus.FORBIDDEN, exception.getMessage(),
+                        Map.of("permission", exception.permission().code()))));
+    }
+
+    /**
+     * Statut choisi par le code, par exemple 404 pour un objet d'une autre organisation : il est
+     * gardé, au lieu de tomber dans le 500 du filet de sécurité.
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleStatus(ResponseStatusException exception) {
+        HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value()) == null
+                ? HttpStatus.INTERNAL_SERVER_ERROR
+                : HttpStatus.valueOf(exception.getStatusCode().value());
+        String message = exception.getReason() == null ? status.getReasonPhrase() : exception.getReason();
+        return Mono.just(ResponseEntity.status(status)
+                .headers(exception.getHeaders())
+                .body(body(status, message, null)));
     }
 
     /** Erreur d'appel au Kernel : le statut d'origine est conservé pour rester diagnosticable. */
