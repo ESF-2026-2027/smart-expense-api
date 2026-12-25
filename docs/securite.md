@@ -1,7 +1,8 @@
 # Sécurité de l'API SmartExpense
 
 Ce guide sert à chaque membre de l'équipe qui écrit un contrôleur ou un cas d'utilisation, ou qui
-appelle l'API en local. Code : `config/SecurityConfiguration.java` et `adapter/in/web/securite/`.
+appelle l'API en local. Code : `config/SecurityConfiguration.java` et `adapter/in/web/securite/` ;
+appels au Kernel : `adapter/out/kernel/`.
 
 ## 1. Ce que l'API vérifie
 
@@ -143,7 +144,63 @@ journal.enregistrer(EntreeJournal.par(ctx)
 > `R2dbcEntityTemplate.insert()` pour une création, comme `JournalR2dbcAdapter`, ou faire
 > implémenter `Persistable` à l'entité.
 
-## 6. Réglages
+## 6. Appeler le Kernel
+
+Un cas d'utilisation passe par un port de `application/port/out/kernel/`. Il ne touche jamais au
+`WebClient`.
+
+```java
+organisations.organisation(ctx)          // Mono<Organisation>, gardée 10 min dans Redis
+organisations.agences(ctx)               // Flux<Agence>, gardées aussi
+notifications.notifier(ctx, new Notification(employeId, Canal.IN_APP, "Dépense rejetée", texte))
+fichiers.deposer(ctx, new FichierAEnvoyer("recu.pdf", "application/pdf", octets))  // Mono<FichierDepose>
+fichiers.lienTemporaire(ctx, fichierId)  // lien à durée limitée : en redemander un à chaque affichage
+```
+
+Chaque appel porte le jeton de l'utilisateur, relayé tel quel, et `X-Tenant-Id` et
+`X-Organization-Id`, tirés du `ContexteUtilisateur`. Il porte aussi `X-Client-Id` et `X-Api-Key`,
+ceux de l'application, et le `X-Correlation-Id` de la requête. `AppelKernel` retire l'enveloppe
+`{success, data}` et rend des objets typés.
+
+Pour un nouvel appel :
+
+1. Ajouter une méthode au port.
+2. L'écrire dans l'adaptateur avec `AppelKernel`, en prenant le chemin et les champs dans le
+   Swagger du Kernel.
+3. L'écrire aussi dans le bouchon.
+
+Les DTO du Kernel sont des `record` annotés `@JsonIgnoreProperties(ignoreUnknown = true)`, avec
+des `Boolean` et jamais des `boolean`, car Jackson 3 refuse un `null` dans un champ primitif. Les
+clients générés `*KernelClient`, qui rendent du JSON en `String`, ne servent plus au nouveau code.
+
+Ce que voit le client quand le Kernel échoue :
+
+| Kernel | Client |
+|---|---|
+| 403 | 403 « Le Kernel refuse cette action pour ce compte. » |
+| 404 | 404 « Objet introuvable dans le Kernel. » |
+| Injoignable, 429 ou 503 | 503, réessayer |
+| Pas de réponse en 10 s | 504, réessayer |
+| 401, 400, autre 5xx, `success: false`, réponse illisible | 502 |
+
+Un 401 du Kernel n'arrive jamais tel quel au client, qui le prendrait pour la fin de sa propre
+session. Le statut du Kernel reste dans le journal du serveur, avec la corrélation.
+
+- **Notification.** L'action est déjà faite, et un échec d'envoi ne doit pas l'annuler. Le cas
+  d'utilisation journalise l'échec et continue, avec `.onErrorResume(...)`.
+- **Cache.** La clé vaut `smartexpense:kernel:<objet>:<tenant>:<organisation>`. Ne mettre en
+  cache que ce que tout membre de l'organisation peut voir. Si Redis tombe, la lecture va au
+  Kernel et la requête aboutit. Redis est alors laissé de côté 30 s, avec un seul avertissement
+  dans le journal.
+- **Sans le Kernel : profil `bouchon`.** Il fournit une organisation d'essai à deux agences. Les
+  notifications sont gardées en mémoire, et un test les relit par `NotificationBouchon.envoyees()`.
+  Les fichiers restent en mémoire, avec des liens `https://bouchon.invalid/…`. Comme dans le
+  Kernel, un fichier d'une autre organisation y est introuvable. Le vrai Kernel refuse le jeton
+  fictif (502) : ce profil va donc avec `bouchon`.
+- **`GET /api/moi/organisation`** rend l'organisation et ses agences, le siège en premier. Avec un
+  vrai jeton, c'est le moyen de vérifier toute la chaîne d'un appel au Kernel.
+
+## 7. Réglages
 
 Les valeurs par défaut conviennent au Kernel de dev comme à celui de prod. Seule `KERNEL_BASE_URL`
 change.
@@ -154,8 +211,9 @@ change.
 | `smartexpense.securite.emetteur` | `SMARTEXPENSE_SECURITE_EMETTEUR` | `kernel-core` |
 | `smartexpense.securite.client-id-attendu` | `SMARTEXPENSE_SECURITE_CLIENTIDATTENDU` | vide : pas de vérification |
 | `smartexpense.securite.jeton-fictif.*` | `SMARTEXPENSE_SECURITE_JETONFICTIF_…` | voir `ProprietesSecurite` |
+| `smartexpense.cache.duree-kernel` | `SMARTEXPENSE_CACHE_DUREEKERNEL` | `10m` ; `0` coupe le cache |
 
-## 7. À confirmer sur un vrai jeton (P1)
+## 8. À confirmer sur un vrai jeton (P1)
 
 - **Noms des champs.** La configuration OpenID du Kernel annonce `tenantId`, `organizationId` et
   `agencyId`. Le guide SSO nomme l'agence `aid`, et le cahier SSO l'organisation `oid`. Le backend
@@ -166,8 +224,10 @@ change.
 - **Application destinataire.** Si le jeton porte bien `clientId`, régler
   `SMARTEXPENSE_SECURITE_CLIENTIDATTENDU=smart-expense-1a79fcc5`. Un jeton émis pour une autre
   application Yowyob sera alors refusé.
+- **Appels au Kernel.** `GET /api/moi/organisation` doit rendre l'organisation. En cas de 502, le
+  journal du serveur donne le statut du Kernel : un 401 veut dire clé, application ou jeton refusés.
 
-## 8. Limite connue
+## 9. Limite connue
 
 Le Kernel n'accorde pas de jeton propre au backend (pas de `client_credentials`). Un appel du
 backend au Kernel porte donc le jeton de l'utilisateur. Un traitement sans utilisateur, comme un

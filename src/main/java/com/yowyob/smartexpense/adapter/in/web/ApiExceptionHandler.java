@@ -89,17 +89,45 @@ public class ApiExceptionHandler {
                 .body(body(status, message, null)));
     }
 
-    /** Erreur d'appel au Kernel : le statut d'origine est conservé pour rester diagnosticable. */
+    /**
+     * Erreur d'un appel au Kernel. Le statut du Kernel reste dans le journal, avec la corrélation ;
+     * le client reçoit {@link #statutPourLeClient(int)}. Un 401 du Kernel ne lui parvient jamais
+     * tel quel : il le prendrait pour la fin de sa propre session.
+     */
     @ExceptionHandler(KernelApiException.class)
     public Mono<ResponseEntity<Map<String, Object>>> handleKernel(KernelApiException exception,
             ServerWebExchange exchange) {
-        HttpStatus status = HttpStatus.resolve(exception.status()) == null
-                ? HttpStatus.BAD_GATEWAY
-                : HttpStatus.valueOf(exception.status());
+        HttpStatus status = statutPourLeClient(exception.status());
         LOGGER.warn("Appel Kernel en échec ({}, corrélation {}) : {}", exception.status(),
                 CorrelationIdFilter.depuis(exchange), exception.getMessage());
         return Mono.just(ResponseEntity.status(status)
-                .body(body(status, "Le service Kernel a refusé la requête.", null)));
+                .body(body(status, messageKernel(status), null)));
+    }
+
+    /**
+     * Ce que voit le client d'un statut du Kernel : 403 et 404 gardés, 429 et 503 en 503, 504
+     * gardé, tout le reste en 502 (401 : clé, application ou jeton refusés ; 400 : requête mal
+     * formée par SmartExpense ; 5xx : panne du Kernel).
+     */
+    static HttpStatus statutPourLeClient(int statutKernel) {
+        return switch (statutKernel) {
+            case 403 -> HttpStatus.FORBIDDEN;
+            case 404 -> HttpStatus.NOT_FOUND;
+            case 429, 503 -> HttpStatus.SERVICE_UNAVAILABLE;
+            case 504 -> HttpStatus.GATEWAY_TIMEOUT;
+            default -> HttpStatus.BAD_GATEWAY;
+        };
+    }
+
+    private static String messageKernel(HttpStatus status) {
+        return switch (status) {
+            case FORBIDDEN -> "Le Kernel refuse cette action pour ce compte.";
+            case NOT_FOUND -> "Objet introuvable dans le Kernel.";
+            case SERVICE_UNAVAILABLE ->
+                    "Le Kernel est momentanément indisponible : réessayer dans un instant.";
+            case GATEWAY_TIMEOUT -> "Le Kernel n'a pas répondu à temps : réessayer dans un instant.";
+            default -> "Le Kernel a renvoyé une réponse inattendue.";
+        };
     }
 
     /** Filet de sécurité : journalisé en détail, renvoyé sans détail. */
