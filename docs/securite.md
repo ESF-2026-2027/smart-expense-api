@@ -137,12 +137,16 @@ journal.enregistrer(EntreeJournal.par(ctx)
 - Chaque réponse porte `X-Correlation-Id`, repris du BFF ou créé. Le journal l'enregistre, et les
   erreurs inattendues le citent dans les journaux du serveur.
 
-> **Piège à éviter avec Spring Data R2DBC.** Un objet dont l'identifiant est fixé d'avance
-> (`UUID.randomUUID()` dans le domaine) n'est pas inséré par `repository.save()`. Spring le prend
-> pour une ligne existante et fait un `UPDATE` qui ne touche rien, sans erreur. L'exemple
-> `sample-items` a ce défaut : son `POST` répond 201 et n'enregistre rien. Utiliser
-> `R2dbcEntityTemplate.insert()` pour une création, comme `JournalR2dbcAdapter`, ou faire
-> implémenter `Persistable` à l'entité.
+> **Pièges à éviter avec Spring Data R2DBC.**
+>
+> - Un objet dont l'identifiant est fixé d'avance (`UUID.randomUUID()` dans le domaine) n'est pas
+>   inséré par `repository.save()`. Spring le prend pour une ligne existante et fait un `UPDATE`
+>   qui ne touche rien, sans erreur. Une création passe donc par `R2dbcEntityTemplate.insert()`,
+>   comme dans `SampleItemRepositoryAdapter` et `JournalR2dbcAdapter`. `repository.save()` ne sert
+>   qu'à modifier une ligne qui existe déjà.
+> - PostgreSQL garde l'heure à la microseconde près, et Java à la nanoseconde. Couper l'heure dès
+>   la création, avec `Instant.now().truncatedTo(ChronoUnit.MICROS)` : sinon l'heure rendue à la
+>   création diffère de celle relue ensuite.
 
 ## 6. Appeler le Kernel
 

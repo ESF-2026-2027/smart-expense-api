@@ -19,7 +19,7 @@ public class SampleItemApplicationService implements ManageSampleItemsUseCase {
 
     @Override
     public Mono<SampleItem> create(CreateSampleItemCommand command) {
-        return repository.save(SampleItem.create(command.tenantId(), command.name()));
+        return repository.insert(SampleItem.create(command.tenantId(), command.name()));
     }
 
     @Override

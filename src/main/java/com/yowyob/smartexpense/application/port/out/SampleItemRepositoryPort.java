@@ -6,7 +6,9 @@ import reactor.core.publisher.Mono;
 import com.yowyob.smartexpense.domain.model.SampleItem;
 
 public interface SampleItemRepositoryPort {
-    Mono<SampleItem> save(SampleItem item);
+
+    /** Enregistre un nouvel élément ; son identifiant est déjà fixé par le domaine. */
+    Mono<SampleItem> insert(SampleItem item);
+
     Flux<SampleItem> findByTenantId(UUID tenantId);
 }
-

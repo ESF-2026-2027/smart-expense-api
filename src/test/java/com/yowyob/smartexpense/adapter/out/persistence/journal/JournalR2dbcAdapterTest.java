@@ -98,7 +98,7 @@ class JournalR2dbcAdapterTest {
       assertThat(lue.auteur()).isEqualTo("service:essai");
       assertThat(lue.etatApres()).isEqualTo("VALIDEE");
       assertThat(lue.correlationId()).isEqualTo("corr-essai");
-      assertThat(lue.horodatage()).isNotNull();
+      assertThat(lue.horodatage()).isEqualTo(enregistree.horodatage());
     });
   }
 
