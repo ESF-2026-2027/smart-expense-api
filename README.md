@@ -56,8 +56,8 @@ Situation au 23 décembre 2026.
 - Le code qui utilise Kafka (événements eShop), Redis (cache) et Elasticsearch (recherche).
 - Les règles de protection de la branche `main`, pas encore actives.
 
-Le Kernel refuse pour l'instant nos identifiants : la ClientApplication attend la validation de son
-administrateur (voir [§ 8](#8-kernel-yowyob)).
+Depuis le 23 décembre, le Kernel de développement accepte nos identifiants ; celui de production les
+refuse encore (voir [§ 8](#8-kernel-yowyob)).
 
 ## 2. Pile technique
 
@@ -167,7 +167,9 @@ Les valeurs du modèle visent l'infrastructure de Yowyob, pas votre poste. Modif
 | `REDIS_PORT` | `6379` | `6380` |
 | `KERNEL_API_KEY` | vide | la clé que P1 vous transmet en message privé |
 
-Gardez les autres valeurs, en particulier `KERNEL_BASE_URL` et `KERNEL_TENANT_ID` ([§ 8](#8-kernel-yowyob)).
+Gardez les autres valeurs, en particulier `KERNEL_TENANT_ID`. Vérifiez que `KERNEL_BASE_URL` vaut
+`https://kernel-core-dev.yowyob.com`, le seul Kernel où notre ClientApplication est validée
+([§ 8](#8-kernel-yowyob)).
 Sans `KERNEL_API_KEY`, l'application démarre quand même ; seuls les appels au Kernel échouent. Chaque
 variable est décrite au [§ 5](#5-variables-denvironnement).
 
@@ -263,7 +265,7 @@ répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows 
 | `KAFKA_GROUP_ID` | Groupe de consommateurs Kafka | `smart-expense` | inchangée | non |
 | `ELASTICSEARCH_URI` | Adresse d'Elasticsearch | vide | vide : le contrôle de santé `elasticsearch` répond UNKNOWN | non |
 | `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Stockage MinIO, désactivé dans `.yowyob/infrastructure.yaml` | vides | vides | oui, pour les clés |
-| `KERNEL_BASE_URL` | Adresse du Kernel | `https://kernel-core.yowyob.com` | inchangée ([§ 8](#8-kernel-yowyob)) | non |
+| `KERNEL_BASE_URL` | Adresse du Kernel | `https://kernel-core-dev.yowyob.com` | inchangée ([§ 8](#8-kernel-yowyob)) | non |
 | `KERNEL_CLIENT_ID` | Identifiant de notre ClientApplication | `smart-expense-1a79fcc5` | inchangée | non |
 | `KERNEL_API_KEY` | Clé de la ClientApplication | vide | fournie par P1 | **oui** |
 | `KERNEL_TENANT_ID` | Tenant | `11111111-1111-1111-1111-111111111111` (fictif) | inchangée, jusqu'au vrai tenant fourni par YowYob | non |
@@ -386,12 +388,18 @@ chaque service est dans [API_USAGE.md](API_USAGE.md).
 
 L'adresse `kernel-dev.yowyob.com` n'existe pas : n'utilisez que celles du tableau.
 
-**État de l'accès au 23 décembre 2026.** Notre ClientApplication `smart-expense-1a79fcc5` attend la
-validation de l'administrateur du Kernel. D'ici là, les deux Kernels répondent `401 invalid_client`
-(« Invalid client application credentials. ») à toute requête signée avec nos identifiants. C'est
-attendu, ce n'est pas une erreur de configuration. Travaillez avec le bouchon du Kernel que livre P1
-(lot A). P1 annoncera la validation et le Kernel, développement ou production, qui porte notre
-ClientApplication ; `KERNEL_BASE_URL` sera ajustée à ce moment-là.
+**État de l'accès au 23 décembre 2026.** L'administrateur du Kernel a validé notre ClientApplication
+`smart-expense-1a79fcc5` sur le Kernel de développement : c'est lui que vise `KERNEL_BASE_URL`. Le
+Kernel de production répond encore `401 invalid_client` (« Invalid client application credentials. ») ;
+il viendra avec le déploiement.
+
+**Appels sans utilisateur connecté.** La clé seule ne suffit pas : `/api/roles` et
+`/api/organizations/…` répondent `403` (« droits insuffisants pour cette action »). Le Kernel ne délivre
+pas de jeton à l'application (pas de `client_credentials`) : un appel fait pour un utilisateur porte son
+jeton, en plus des en-têtes ci-dessus. Les endpoints liés à une organisation, comme ceux des
+notifications, exigent aussi l'en-tête `X-Organization-Id`, et le Kernel vérifie que l'organisation est
+abonnée au service. Jusqu'à la connexion par SSO, travaillez avec le bouchon du Kernel que livre P1
+(lot A).
 
 **Règles de sécurité**
 
@@ -482,7 +490,10 @@ hors du dépôt. Seul `.env.example`, sans secret, est versionné.
 | `DOWN`, et `Elasticsearch health check failed` dans le journal | `ELASTICSEARCH_URI` absente au lieu de vide, par exemple après un chargement par PowerShell | Sans gravité : lancer depuis VS Code ou Bash pour retrouver `UNKNOWN` |
 | `elasticsearch` à `UNKNOWN` dans la santé | `ELASTICSEARCH_URI` est vide | Normal tant que l'Elasticsearch partagé n'est pas ouvert |
 | `400`, « Required header 'X-Tenant-Id' is not present. » | L'exemple `/api/sample-items` exige cet en-tête | Ajouter `-H "X-Tenant-Id: …"` (exemple seulement) |
-| Kernel : `401 invalid_client` | ClientApplication pas encore validée, ou clé erronée | Attendre l'annonce de P1 ; vérifier `KERNEL_API_KEY` |
+| Kernel : `401 invalid_client` | `KERNEL_BASE_URL` vise le Kernel de production, ou clé erronée | Mettre `https://kernel-core-dev.yowyob.com` ; vérifier `KERNEL_API_KEY` |
+| Kernel : `403`, « droits insuffisants pour cette action » | Appel sans jeton d'utilisateur | Transmettre le jeton de l'utilisateur ; d'ici la connexion par SSO, utiliser le bouchon |
+| Kernel : `400`, « X-Organization-Id is required… » | Endpoint lié à une organisation | Ajouter l'en-tête `X-Organization-Id` |
+| Kernel : `403`, « Organization is not subscribed to service … » | Organisation non abonnée à ce service | Demander l'abonnement à YowYob, via P1 |
 | `UnknownHostException` sur `kernel-dev.yowyob.com` | Adresse inexistante | Utiliser une adresse du tableau du [§ 8](#8-kernel-yowyob) |
 | Les valeurs du `.env` sont ignorées | Spring Boot ne lit pas le fichier `.env` | Le charger comme au [§ 4.5](#45-charger-le-env-et-lancer-lapplication) |
 | PowerShell : `Impossible de lier le paramètre « Headers »` (`Cannot bind parameter 'Headers'`) | `curl` y désigne `Invoke-WebRequest` | Écrire `curl.exe` |
