@@ -7,17 +7,74 @@ on:
   pull_request:
     branches: [main]
 
+# Un nouveau push sur la même branche (ou dans la même PR) annule l'exécution qui tourne
+# encore : seul le dernier commit compte, et les minutes de GitHub Actions sont épargnées.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # bash -eo pipefail : une commande qui échoue devant « | tee » fait bien échouer l'étape.
+    shell: bash
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Un test bloqué ne doit pas consommer des heures de minutes.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Pour l'issue « CI en échec : <branche> ». Seule l'étape « Rapport CI » reçoit le jeton.
+      issues: write
     steps:
-      - uses: actions/checkout@v5
-      - name: Enforce shared production infrastructure
-        run: bash scripts/check-production-compose.sh . docker-compose.prod.yml app smart-expense
-      - uses: actions/setup-java@v4
+      - name: Récupérer le code
+        id: checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Chaque étape garde sa sortie dans ci-logs/<id>.log : le rapport la lit.
+      - name: Préparer les journaux
+        run: mkdir -p ci-logs
+
+      - name: Vérifier le compose de production
+        id: compose
+        run: bash scripts/check-production-compose.sh . docker-compose.prod.yml app smart-expense 2>&1 | tee ci-logs/compose.log
+
+      - name: Installer Java 21
+        id: java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Test
-        run: mvn -q verify
+
+      # Les rapports de tests (target/surefire-reports) donnent le test, le message et la ligne.
+      - name: Construire et tester (Maven)
+        id: maven
+        run: mvn -B -ntp verify 2>&1 | tee ci-logs/maven.log
+
+      - name: Garder les journaux et les rapports de tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journaux-ci
+          path: |
+            ci-logs/
+            target/surefire-reports/
+            target/failsafe-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Rapport en tête de la page de l'exécution, erreurs annotées sur leurs lignes dans la PR,
+      # issue « CI en échec : <branche> » ouverte, commentée, puis fermée au retour au vert.
+      - name: Rapport CI
+        if: ${{ !cancelled() }}
+        env:
+          ETAPES: ${{ toJSON(steps) }}
+          STATUT_JOB: ${{ job.status }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # Personne mentionnée dans chaque issue ; la variable de dépôt CI_MENTION la remplace.
+          CI_MENTION: ${{ vars.CI_MENTION || 'brice-10' }}
+        run: node scripts/rapport-ci.mjs
