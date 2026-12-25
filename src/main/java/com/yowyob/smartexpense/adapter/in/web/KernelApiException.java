@@ -21,7 +21,11 @@ public class KernelApiException extends RuntimeException {
         this.status = status;
     }
 
-    /** Statut HTTP renvoyé par le Kernel, ou 504 si la requête n'a pas abouti. */
+    /**
+     * Statut HTTP renvoyé par le Kernel ; sinon 502 (réponse illisible ou {@code success: false}),
+     * 503 (Kernel injoignable) ou 504 (pas de réponse à temps). Ce n'est pas le statut que voit le
+     * client : voir {@code ApiExceptionHandler.statutPourLeClient}.
+     */
     public int status() {
         return status;
     }
