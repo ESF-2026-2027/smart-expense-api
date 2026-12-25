@@ -46,7 +46,7 @@ Situation au 23 décembre 2026.
 - L'exemple généré `/api/sample-items` (GET et POST).
 - Les clients Kernel génériques : roles, auth, notification, organization, file.
 - Kafka, Redis et Elasticsearch : dépendances et variables en place.
-- La CI GitHub Actions : tests et couverture à chaque push.
+- La CI GitHub Actions : tests et couverture à chaque push, avec un rapport en cas d'échec ([§ 7](#7-tests-couverture-et-intégration-continue)).
 
 **Ce qui reste à faire** (détail dans le document de répartition, § 13)
 
@@ -336,7 +336,7 @@ mvn verify    # tests, rapport de couverture et contrôle du palier : ce que lan
 
 | Workflow | Déclenchement | Ce qu'il fait |
 | --- | --- | --- |
-| `ci.yml` (job `test`) | chaque push, sur toute branche ; chaque pull request vers `main` | Vérifie le contrat de `docker-compose.prod.yml`, puis lance `mvn -q verify` avec Java 21 |
+| `ci.yml` (job `test`) | chaque push, sur toute branche ; chaque pull request vers `main` | Vérifie le contrat de `docker-compose.prod.yml`, puis lance `mvn -B -ntp verify` avec Java 21 ; en cas d'échec, rapport et issue (ci-dessous) |
 | `docker-publish.yml` | push sur `main`, étiquette `v*.*.*`, ou lancement manuel | Construit l'image et la publie sur `ghcr.io/esf-2026-2027/smart-expense-api` (étiquettes `main` et `sha-…`) |
 | `deploy.yml` | lancement manuel seulement | Déploiement, en attente : le serveur et ses secrets ne sont pas prêts |
 
@@ -344,7 +344,32 @@ Pour rejouer la CI sur votre poste (sous Windows, depuis Git Bash) :
 
 ```bash
 bash scripts/check-production-compose.sh . docker-compose.prod.yml app smart-expense
-mvn -q verify
+mvn verify
+```
+
+### Quand la CI échoue
+
+La dernière étape de `ci.yml` lance `scripts/rapport-ci.mjs`. Il lit la sortie de chaque étape, gardée
+dans `ci-logs/`, et les rapports de tests de Maven (`target/surefire-reports`), puis :
+
+- écrit un rapport en tête de la page de l'exécution : l'étape en échec, les fichiers et les lignes en
+  cause, et ce qu'il faut faire ;
+- annote ces lignes, visibles dans l'onglet « Files changed » de la pull request ;
+- ouvre l'issue « CI en échec : &lt;branche&gt; », assignée à l'auteur du push et qui mentionne la personne
+  chargée du suivi de la CI (variable de dépôt `CI_MENTION`, `brice-10` par défaut) ; GitHub les prévient
+  tous les deux par e-mail ;
+- commente cette issue à chaque nouvel échec sur la même branche, et la ferme quand la branche repasse
+  au vert.
+
+Les journaux et les rapports de tests restent téléchargeables 14 jours (artefact `journaux-ci`). Un
+nouveau push sur une branche annule l'exécution encore en cours sur cette branche, et une exécution
+s'arrête au bout de 20 minutes.
+
+Pour essayer le rapport sur votre poste, sans rien envoyer à GitHub :
+
+```bash
+mkdir -p ci-logs && mvn -B -ntp verify 2>&1 | tee ci-logs/maven.log
+ETAPES='{"maven":{"outcome":"failure"}}' STATUT_JOB=failure node scripts/rapport-ci.mjs --simulation
 ```
 
 ## 8. Kernel Yowyob

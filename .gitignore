@@ -6,6 +6,9 @@
 # Build Maven
 target/
 
+# Journaux de la CI, lus par scripts/rapport-ci.mjs
+ci-logs/
+
 # Node.js et Next.js (exclusions communes aux dépôts de l'équipe)
 node_modules/
 .next/
