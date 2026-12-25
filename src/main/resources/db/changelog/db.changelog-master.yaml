@@ -28,3 +28,8 @@ databaseChangeLog:
                   constraints:
                     nullable: false
 
+  # Puis un fichier par changement dans changes/, appliqués dans l'ordre de leur nom :
+  # AAAAMMJJ-HHMM-<lot>-<sujet>.yaml. Ne jamais modifier un changeset déjà appliqué : en ajouter un.
+  - includeAll:
+      path: changes/
+      relativeToChangelogFile: true

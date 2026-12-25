@@ -1,0 +1,92 @@
+databaseChangeLog:
+  - changeSet:
+      id: 20261225-1400-k3-journal
+      author: smartexpense
+      comment: "Journal des actions sensibles (K3) : qui a fait quoi, sur quel objet, quand, et ce qui a changé."
+      changes:
+        - createTable:
+            tableName: journal_actions
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: organisation_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  # Champ sub du jeton, ou « service:<nom> » pour un traitement sans utilisateur.
+                  name: auteur
+                  type: varchar(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  # Au passé : depense.validee, budget.modifie.
+                  name: action
+                  type: varchar(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: objet_type
+                  type: varchar(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: objet_id
+                  type: varchar(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: etat_avant
+                  type: text
+              - column:
+                  name: etat_apres
+                  type: text
+              - column:
+                  name: motif
+                  type: text
+              - column:
+                  # Événement ou commande d'origine, par exemple une commande eShop.
+                  name: source_id
+                  type: varchar(255)
+              - column:
+                  # X-Correlation-Id de la requête d'origine.
+                  name: correlation_id
+                  type: varchar(100)
+              - column:
+                  name: horodatage
+                  type: timestamp with time zone
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: journal_actions
+            indexName: idx_journal_actions_organisation
+            columns:
+              - column:
+                  name: tenant_id
+              - column:
+                  name: organisation_id
+              - column:
+                  name: horodatage
+                  descending: true
+        - createIndex:
+            tableName: journal_actions
+            indexName: idx_journal_actions_objet
+            columns:
+              - column:
+                  name: tenant_id
+              - column:
+                  name: organisation_id
+              - column:
+                  name: objet_type
+              - column:
+                  name: objet_id

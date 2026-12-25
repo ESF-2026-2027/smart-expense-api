@@ -112,7 +112,38 @@ défaut : Employé, Gestionnaire, Contrôleur financier, Administrateur.
   `smart-expense-1a79fcc5`. Un administrateur du Kernel approuve ensuite la soumission. Les rôles
   sont enfin attribués aux personnes dans chaque organisation.
 
-## 5. Réglages
+## 5. Le journal des actions sensibles
+
+Chaque action sensible laisse une entrée dans `journal_actions` : qui, quoi, sur quel objet,
+quand, l'état avant et après, le motif et la requête d'origine. C'est le cas de la validation, du
+rejet ou de l'annulation d'une dépense, de la modification d'un budget, et de toute transition
+d'état. Le service écrit l'objet et l'entrée dans la même transaction (`@Transactional`) : si l'une
+échoue, l'autre est annulée.
+
+```java
+journal.enregistrer(EntreeJournal.par(ctx)
+    .action("depense.rejetee")          // au passé
+    .objet("depense", depense.id())
+    .etats("SOUMISE", "REJETEE")
+    .motif(motif)
+    .construire())
+```
+
+- Pour un traitement sans utilisateur, par exemple un événement eShop reçu :
+  `EntreeJournal.parService("eshop", tenantId, organisationId)`, plus `.source(idDeLaCommande)`.
+- `GET /api/journal`, avec `?objetType=depense&objetId=…&page=0&taille=50` en option, exige
+  `smartexpense.journal.lire` (ESF-177). Il ne rend que l'organisation de l'appelant.
+- Chaque réponse porte `X-Correlation-Id`, repris du BFF ou créé. Le journal l'enregistre, et les
+  erreurs inattendues le citent dans les journaux du serveur.
+
+> **Piège à éviter avec Spring Data R2DBC.** Un objet dont l'identifiant est fixé d'avance
+> (`UUID.randomUUID()` dans le domaine) n'est pas inséré par `repository.save()`. Spring le prend
+> pour une ligne existante et fait un `UPDATE` qui ne touche rien, sans erreur. L'exemple
+> `sample-items` a ce défaut : son `POST` répond 201 et n'enregistre rien. Utiliser
+> `R2dbcEntityTemplate.insert()` pour une création, comme `JournalR2dbcAdapter`, ou faire
+> implémenter `Persistable` à l'entité.
+
+## 6. Réglages
 
 Les valeurs par défaut conviennent au Kernel de dev comme à celui de prod. Seule `KERNEL_BASE_URL`
 change.
@@ -124,7 +155,7 @@ change.
 | `smartexpense.securite.client-id-attendu` | `SMARTEXPENSE_SECURITE_CLIENTIDATTENDU` | vide : pas de vérification |
 | `smartexpense.securite.jeton-fictif.*` | `SMARTEXPENSE_SECURITE_JETONFICTIF_…` | voir `ProprietesSecurite` |
 
-## 6. À confirmer sur un vrai jeton (P1)
+## 7. À confirmer sur un vrai jeton (P1)
 
 - **Noms des champs.** La configuration OpenID du Kernel annonce `tenantId`, `organizationId` et
   `agencyId`. Le guide SSO nomme l'agence `aid`, et le cahier SSO l'organisation `oid`. Le backend
@@ -136,7 +167,7 @@ change.
   `SMARTEXPENSE_SECURITE_CLIENTIDATTENDU=smart-expense-1a79fcc5`. Un jeton émis pour une autre
   application Yowyob sera alors refusé.
 
-## 7. Limite connue
+## 8. Limite connue
 
 Le Kernel n'accorde pas de jeton propre au backend (pas de `client_credentials`). Un appel du
 backend au Kernel porte donc le jeton de l'utilisateur. Un traitement sans utilisateur, comme un
