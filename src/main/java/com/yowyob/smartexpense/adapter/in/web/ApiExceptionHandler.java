@@ -1,5 +1,6 @@
 package com.yowyob.smartexpense.adapter.in.web;
 
+import com.yowyob.smartexpense.adapter.in.web.securite.JetonIncompletException;
 import com.yowyob.smartexpense.application.securite.AccesRefuseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -55,6 +56,13 @@ public class ApiExceptionHandler {
     public Mono<ResponseEntity<Map<String, Object>>> handleIllegalArgument(IllegalArgumentException exception) {
         return Mono.just(ResponseEntity.badRequest()
                 .body(body(HttpStatus.BAD_REQUEST, exception.getMessage(), null)));
+    }
+
+    /** Jeton authentique mais sans organisation de travail : 403, avec les champs en cause. */
+    @ExceptionHandler(JetonIncompletException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleJetonIncomplet(JetonIncompletException exception) {
+        return Mono.just(ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(body(HttpStatus.FORBIDDEN, exception.getMessage(), exception.details())));
     }
 
     /** Permission absente du jeton (matrice des permissions) : 403, avec la permission requise. */
