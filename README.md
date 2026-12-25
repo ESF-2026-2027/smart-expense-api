@@ -46,7 +46,7 @@ Situation au 23 décembre 2026.
 - L'exemple généré `/api/sample-items` (GET et POST).
 - Les clients Kernel génériques : roles, auth, notification, organization, file.
 - Kafka, Redis et Elasticsearch : dépendances et variables en place.
-- La CI GitHub Actions : tests et couverture à chaque push, avec un rapport en cas d'échec ([§ 7](#7-tests-couverture-et-intégration-continue)).
+- La CI GitHub Actions : tests et couverture à chaque push.
 
 **Ce qui reste à faire** (détail dans le document de répartition, § 13)
 
