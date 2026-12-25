@@ -20,7 +20,7 @@ class ContexteUtilisateurTest {
 
     assertThat(contexte.possede("depense.valider")).isTrue();
     assertThat(contexte.possede("budget.modifier")).isFalse();
-    assertThat(contexte.possede(null)).isFalse();
+    assertThat(contexte.possede((String) null)).isFalse();
   }
 
   @Test
@@ -39,6 +39,36 @@ class ContexteUtilisateurTest {
     ContexteUtilisateur contexte = new ContexteUtilisateur("u-1", TENANT, ORGANISATION, null, null);
 
     assertThat(contexte.permissions()).isEmpty();
+  }
+
+  @Test
+  void reconnaitreUnePermissionDeLaMatrice() {
+    ContexteUtilisateur contexte = new ContexteUtilisateur(
+        "u-1", TENANT, ORGANISATION, null, Set.of(Permission.DEPENSE_VALIDER.code()));
+
+    assertThat(contexte.possede(Permission.DEPENSE_VALIDER)).isTrue();
+    assertThat(contexte.possede(Permission.BUDGET_GERER)).isFalse();
+    assertThat(contexte.possede((Permission) null)).isFalse();
+  }
+
+  @Test
+  void exigerLaissePasserUnePermissionAccordee() {
+    ContexteUtilisateur contexte = new ContexteUtilisateur(
+        "u-1", TENANT, ORGANISATION, null, Set.of(Permission.DEPENSE_SAISIR.code()));
+
+    contexte.exiger(Permission.DEPENSE_SAISIR);
+  }
+
+  @Test
+  void exigerRefuseUnePermissionAbsente() {
+    ContexteUtilisateur contexte = new ContexteUtilisateur(
+        "u-1", TENANT, ORGANISATION, null, Set.of(Permission.DEPENSE_SAISIR.code()));
+
+    assertThatThrownBy(() -> contexte.exiger(Permission.DEPENSE_VALIDER))
+        .isInstanceOf(AccesRefuseException.class)
+        .hasMessageContaining("smartexpense.depense.valider")
+        .extracting(erreur -> ((AccesRefuseException) erreur).permission())
+        .isEqualTo(Permission.DEPENSE_VALIDER);
   }
 
   @Test
