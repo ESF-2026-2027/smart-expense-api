@@ -107,10 +107,11 @@ définissez-la une fois pour toutes, puis rouvrez le terminal :
 L'IDE, lui, peut utiliser son propre JDK : un projet qui se lance depuis VS Code peut donc échouer
 avec `mvn` dans un terminal.
 
-Les dépôts sont privés. Acceptez d'abord l'invitation à l'organisation `ESF-2026-2027`, reçue par
-e-mail ou visible sur https://github.com/ESF-2026-2027. Au premier `git clone`, Git Credential Manager
-ouvre le navigateur pour vous connecter à GitHub. Hors de Windows, utilisez un jeton d'accès personnel
-ou une clé SSH.
+Les dépôts sont publics : tout le monde peut les lire et les cloner. Pour y pousser une branche, il
+faut être membre de l'organisation `ESF-2026-2027` : acceptez d'abord l'invitation, reçue par e-mail
+ou visible sur https://github.com/ESF-2026-2027. Au premier `git push`, Git Credential Manager ouvre
+le navigateur pour vous connecter à GitHub. Hors de Windows, utilisez un jeton d'accès personnel ou une
+clé SSH. Tout ce qui est poussé est visible de tous : aucun secret ne doit entrer dans Git.
 
 ## 4. Installation pas à pas
 
@@ -538,7 +539,7 @@ l'application du Kernel.
 
 | Symptôme | Cause probable | Solution |
 | --- | --- | --- |
-| `Repository not found` au `git clone` | Invitation à l'organisation non acceptée | Accepter l'invitation sur https://github.com/ESF-2026-2027, ou la demander |
+| `Permission to ESF-2026-2027/… denied` (erreur 403) au `git push` | Invitation à l'organisation non acceptée, ou compte sans droit d'écriture | Accepter l'invitation sur https://github.com/ESF-2026-2027, ou demander l'accès à l'administrateur de l'organisation |
 | `UnsupportedClassVersionError` … `class file versions up to 52.0` | Maven tourne sous Java 8 : `JAVA_HOME` n'est pas définie et un ancien Java passe en tête du PATH | Définir `JAVA_HOME` vers un JDK 21 ou plus récent ([§ 3](#3-prérequis)), rouvrir le terminal, vérifier `mvn -v` |
 | `release version 21 not supported` | Maven tourne sous un JDK plus ancien que 21 | Installer un JDK 21 ou plus récent et y faire pointer `JAVA_HOME` |
 | `mvn` introuvable | Maven n'est pas installé (le dépôt n'a pas de `mvnw`) | Installer Maven 3.9 ou plus récent |
