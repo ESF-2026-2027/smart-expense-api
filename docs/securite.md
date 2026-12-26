@@ -60,6 +60,11 @@ public Mono<Depense> executer(ContexteUtilisateur ctx, CreerDepenseCommande comm
   `.switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Dépense introuvable.")))`.
 - `ctx.possede(Permission.X)` sert à adapter une réponse, par exemple à masquer un montant, sans
   refuser l'action.
+- **Champs invalides.** Annoter la requête (`@NotBlank`, `@Positive`…) et la déclarer `@Valid` :
+  l'API répond 400 « La requête est invalide. », avec dans `details` chaque champ fautif et son
+  message. Une contrainte posée sur un paramètre (`@RequestParam @Max(100) int taille`) répond de
+  même. Écrire ce message en français dans l'annotation, par exemple
+  `@NotBlank(message = "Le libellé est obligatoire.")` : sans lui, sa langue dépend du serveur.
 
 ## 3. Appeler l'API en local
 

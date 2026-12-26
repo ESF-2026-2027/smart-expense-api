@@ -2,15 +2,30 @@ package com.yowyob.smartexpense.adapter.in.web;
 
 import com.yowyob.smartexpense.adapter.in.web.securite.JetonIncompletException;
 import com.yowyob.smartexpense.application.securite.AccesRefuseException;
+import java.lang.annotation.Annotation;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.annotation.MergedAnnotation;
+import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.validation.Errors;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.support.WebExchangeBindException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.ServerWebInputException;
@@ -30,19 +45,52 @@ public class ApiExceptionHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    /** Annotations qui peuvent donner à un paramètre un autre nom que celui du code. */
+    private static final List<Class<? extends Annotation>> ANNOTATIONS_DE_NOM =
+            List.of(RequestParam.class, PathVariable.class, RequestHeader.class);
+
     /** Corps d'erreur commun : même forme quel que soit le cas, pour des clients prévisibles. */
     private static Map<String, Object> body(HttpStatus status, String message, Map<String, String> details) {
         return ReponseErreur.corps(status, message, details);
     }
 
-    /** Validation d'un @RequestBody : on renvoie les champs fautifs, pas une trace. */
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public Mono<ResponseEntity<Map<String, Object>>> handleValidation(MethodArgumentNotValidException exception) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        exception.getBindingResult().getFieldErrors()
-                .forEach(error -> fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
-        return Mono.just(ResponseEntity.badRequest()
-                .body(body(HttpStatus.BAD_REQUEST, "La requête est invalide.", fields)));
+    /**
+     * Champs invalides d'un {@code @Valid @RequestBody} : 400, avec dans {@code details} chaque champ
+     * fautif et son message.
+     *
+     * <p>En WebFlux, cette erreur est une {@link WebExchangeBindException}, et non la
+     * {@code MethodArgumentNotValidException} de Spring MVC. Elle hérite de
+     * {@link ServerWebInputException} : sans ce gestionnaire, elle tombait dans {@link #handleInput},
+     * qui répondait « Validation failure » sans dire quel champ était en cause.
+     */
+    @ExceptionHandler(WebExchangeBindException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleValidation(WebExchangeBindException exception) {
+        ChampsInvalides champs = new ChampsInvalides();
+        champs.ajouter(exception);
+        return champs.reponse();
+    }
+
+    /**
+     * Contraintes posées sur un paramètre du contrôleur, par exemple
+     * {@code @RequestParam @Max(100) int taille} : Spring les vérifie par la validation de méthode, qui
+     * rapporte alors aussi les champs du {@code @Valid @RequestBody} de la même méthode. Même réponse
+     * que {@link #handleValidation}. Cette erreur hérite de {@link ResponseStatusException} : sans ce
+     * gestionnaire, elle tombait dans {@link #handleStatus}, sans le détail.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleMethodValidation(
+            HandlerMethodValidationException exception) {
+        ChampsInvalides champs = new ChampsInvalides();
+        for (ParameterValidationResult resultat : exception.getParameterValidationResults()) {
+            if (resultat instanceof ParameterErrors erreurs) {
+                champs.ajouter(erreurs);
+            } else {
+                String nom = nomVuParLeClient(resultat.getMethodParameter());
+                resultat.getResolvableErrors().forEach(erreur -> champs.champ(nom, erreur));
+            }
+        }
+        exception.getCrossParameterValidationResults().forEach(champs::globale);
+        return champs.reponse();
     }
 
     /** Corps illisible, en-tête manquant ou type de paramètre incorrect. */
@@ -137,5 +185,56 @@ public class ApiExceptionHandler {
         LOGGER.error("Erreur inattendue (corrélation {})", CorrelationIdFilter.depuis(exchange), exception);
         return Mono.just(ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(body(HttpStatus.INTERNAL_SERVER_ERROR, "Une erreur interne est survenue.", null)));
+    }
+
+    /**
+     * Nom du paramètre tel que le client l'écrit : celui de l'annotation, par exemple
+     * {@code @RequestParam("t")}, sinon celui du code.
+     */
+    private static String nomVuParLeClient(MethodParameter parametre) {
+        MergedAnnotations annotations = MergedAnnotations.from(parametre.getParameterAnnotations());
+        for (Class<? extends Annotation> type : ANNOTATIONS_DE_NOM) {
+            MergedAnnotation<? extends Annotation> annotation = annotations.get(type);
+            if (annotation.isPresent() && !annotation.getString("name").isEmpty()) {
+                return annotation.getString("name");
+            }
+        }
+        String nom = parametre.getParameterName();
+        return nom != null ? nom : "argument" + parametre.getParameterIndex();
+    }
+
+    /**
+     * Ce qu'une requête refusée par la validation a de faux : un message par champ, et les erreurs
+     * qui portent sur toute la requête (contrainte sur la classe, ou sur plusieurs paramètres).
+     */
+    private static final class ChampsInvalides {
+
+        private final Map<String, String> champs = new LinkedHashMap<>();
+        private final List<String> globales = new ArrayList<>();
+
+        void ajouter(Errors erreurs) {
+            erreurs.getFieldErrors().forEach(erreur -> champ(erreur.getField(), erreur));
+            erreurs.getGlobalErrors().forEach(this::globale);
+        }
+
+        /** Le premier message d'un champ suffit au client pour le corriger. */
+        void champ(String nom, MessageSourceResolvable erreur) {
+            champs.putIfAbsent(nom, message(erreur));
+        }
+
+        void globale(MessageSourceResolvable erreur) {
+            globales.add(message(erreur));
+        }
+
+        /** Une erreur sur toute la requête dit mieux ce qui ne va pas que le message général. */
+        Mono<ResponseEntity<Map<String, Object>>> reponse() {
+            String message = globales.isEmpty() ? "La requête est invalide." : String.join(" ", globales);
+            return Mono.just(ResponseEntity.badRequest()
+                    .body(body(HttpStatus.BAD_REQUEST, message, champs)));
+        }
+
+        private static String message(MessageSourceResolvable erreur) {
+            return Objects.requireNonNullElse(erreur.getDefaultMessage(), "Valeur invalide.");
+        }
     }
 }
