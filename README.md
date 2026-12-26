@@ -158,10 +158,12 @@ Les conteneurs redémarrent avec Docker Desktop et gardent leurs données dans l
 Le mot de passe de PostgreSQL est fixé à la première création du volume : le changer ensuite dans la
 commande n'a aucun effet.
 
-**Variante pour PostgreSQL** : `docker compose up -d postgres` lance le PostgreSQL décrit dans
-`docker-compose.yml`, sur `127.0.0.1:5434`, avec le mot de passe `DB_PASSWORD` du `.env` (ou
-`dev-password` s'il est vide). Ses données ne sont pas reprises après un `docker compose down`. Ce
-fichier ne lance pas Redis : gardez le conteneur `smartexpense-redis` ci-dessus.
+**Variante avec Compose** : `docker compose up -d postgres redis` lance le PostgreSQL et le Redis
+décrits dans `docker-compose.yml`, sur `127.0.0.1:5434` et `127.0.0.1:6381` : reportez ces ports dans
+le `.env`. PostgreSQL prend le mot de passe `DB_PASSWORD` du `.env`, ou `dev-password` s'il est vide ;
+renseignez-le, car l'application lancée depuis l'IDE ne connaît pas cette valeur par défaut. Les
+données de PostgreSQL ne sont pas reprises après un `docker compose down`, et Redis repart vide à
+chaque démarrage.
 
 ### 4.4 Adapter le .env
 
@@ -501,16 +503,19 @@ Ouvrez ensuite une pull request vers `main` sur GitHub, ou avec `gh pr create --
 `docker-compose.yml` sert à vérifier l'image en local :
 
 ```bash
-docker compose up -d --build     # construit l'image, lance l'application et son PostgreSQL
+docker compose up -d --build     # construit l'image, lance l'application, son PostgreSQL et son Redis
 docker compose logs -f app       # suit le journal de l'application
 docker compose down              # arrête et supprime les conteneurs
 ```
 
 - La première construction prend une dizaine de minutes : Maven télécharge toutes les dépendances dans
   l'image, et recommence à chaque modification du code.
-- Le conteneur `app` lit le `.env`, mais rejoint PostgreSQL par le réseau interne de Compose
-  (`DB_HOST=postgres`, `DB_PORT=5432`). Ce PostgreSQL est publié sur `127.0.0.1:5434`.
-- Ce fichier ne lance pas Redis : `/actuator/health` y répond DOWN, alors que `readiness` reste UP.
+- Le conteneur `app` lit le `.env`, mais Compose y remplace ce qui doit concorder avec ses propres
+  services. L'application rejoint PostgreSQL et Redis par le réseau interne (`postgres:5432`,
+  `redis:6379`), avec la base, l'utilisateur et le mot de passe du service `postgres` : si
+  `DB_PASSWORD` est vide, les deux prennent `dev-password`.
+- PostgreSQL est publié sur `127.0.0.1:5434`, et Redis, sans mot de passe, sur `127.0.0.1:6381`.
+  Kafka et Elasticsearch ne sont pas lancés : l'application n'en a pas encore besoin.
 - L'application publiée sur le port 8080 entre en conflit avec celle lancée depuis l'IDE : arrêtez l'une
   des deux.
 - `.dockerignore` écarte le `.env`, `target/`, `.git/` et les réglages des IDE : aucun secret n'entre
