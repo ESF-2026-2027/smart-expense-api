@@ -5,8 +5,9 @@ Il s'appuie sur le Kernel-Core de Yowyob pour l'authentification, les organisati
 notifications et les fichiers.
 
 Le projet a été généré par yow_devstarter (Yowyob Initializr). Le générateur a fourni la structure, la
-configuration et des clients Kernel génériques. Le métier, la sécurité et l'usage réel de Kafka, Redis
-et Elasticsearch sont à écrire par l'équipe.
+configuration et des clients Kernel génériques. La sécurité, les appels typés au Kernel et le cache
+Redis sont en place (lot A) ; le métier et l'usage réel de Kafka et d'Elasticsearch restent à écrire
+par l'équipe.
 
 Dépôt jumeau : [smart-expense-frontend](https://github.com/ESF-2026-2027/smart-expense-frontend), l'interface Next.js.
 
@@ -37,23 +38,31 @@ Dépôt jumeau : [smart-expense-frontend](https://github.com/ESF-2026-2027/smart
 
 ## 1. État du projet
 
-Situation au 23 décembre 2026.
+Situation au 25 décembre 2026.
 
 **Ce qui fonctionne**
 
 - L'application démarre avec un PostgreSQL et un Redis locaux ; Liquibase crée le schéma au démarrage.
 - Santé (`/actuator/health`, sondes `liveness` et `readiness`) et documentation OpenAPI (Swagger UI).
-- L'exemple généré `/api/sample-items` (GET et POST).
-- Les clients Kernel génériques : roles, auth, notification, organization, file.
-- Kafka, Redis et Elasticsearch : dépendances et variables en place.
-- La CI GitHub Actions : tests et couverture à chaque push.
+- La sécurité (lot A) : vérification du jeton du Kernel, `ContexteUtilisateur`, matrice des
+  permissions, journal des actions sensibles et identifiant de corrélation. Le mode d'emploi est dans
+  [docs/securite.md](docs/securite.md).
+- Les appels typés au Kernel : organisation et agences (gardées 10 min dans Redis), notifications et
+  fichiers. Le profil `bouchon` les remplace par des réponses d'essai.
+- `GET /api/moi` et `GET /api/moi/organisation` : ce que le backend comprend du jeton, et
+  l'organisation lue au Kernel.
+- L'exemple généré `/api/sample-items` (GET et POST, avec un jeton).
+- Kafka et Elasticsearch : dépendances et variables en place.
+- La CI GitHub Actions : tests et couverture à chaque push, rapport en cas d'échec.
 
 **Ce qui reste à faire** (détail dans le document de répartition, § 13)
 
-- La sécurité : aucune vérification du jeton pour l'instant (Spring Security, lot A).
 - Le métier : aucun module encore (dépenses, budgets, validation…).
-- Les clients Kernel typés ; aucun client n'est encore appelé.
-- Le code qui utilise Kafka (événements eShop), Redis (cache) et Elasticsearch (recherche).
+- La confirmation, sur un vrai jeton, des noms des champs du jeton et des réponses du Kernel (P1,
+  [docs/securite.md](docs/securite.md), § 8).
+- La soumission au Kernel du catalogue des permissions, puis sa validation par l'administrateur
+  (ESF-019).
+- Le code qui utilise Kafka (événements eShop) et Elasticsearch (recherche).
 - Les règles de protection de la branche `main`, pas encore actives.
 
 Depuis le 23 décembre, le Kernel de développement accepte nos identifiants ; celui de production les
@@ -234,12 +243,29 @@ ensuite sur http://localhost:8080, ou sur le port `APP_PORT`.
 
 ```bash
 curl http://localhost:8080/actuator/health
-curl -H "X-Tenant-Id: 11111111-1111-1111-1111-111111111111" http://localhost:8080/api/sample-items
+curl http://localhost:8080/api/sample-items
 ```
 
 La première commande doit répondre `{"status":"UP",…}` : PostgreSQL et Redis sont joignables. La seconde
-répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows PowerShell, écrivez
-`curl.exe`, car `curl` seul y désigne `Invoke-WebRequest`.
+répond une erreur `401` : toute l'API exige un jeton d'accès du Kernel, la sécurité est donc active.
+Sous Windows PowerShell, écrivez `curl.exe`, car `curl` seul y désigne `Invoke-WebRequest`.
+
+**Sans compte Yowyob : les profils `jeton-fictif` et `bouchon`.** Mettez
+`SPRING_PROFILES_ACTIVE=local,jeton-fictif,bouchon` dans le `.env`, puis relancez l'application. Une
+requête venue de votre poste, sans en-tête `Authorization`, agit alors au nom d'un utilisateur fictif,
+avec toutes les permissions et l'organisation d'essai `22222222-2222-2222-2222-222222222222`. Le profil
+`bouchon` remplace le Kernel par des réponses d'essai.
+
+```bash
+curl http://localhost:8080/api/moi                # le contexte fictif et ses permissions
+curl http://localhost:8080/api/moi/organisation   # l'organisation d'essai et ses deux agences
+curl http://localhost:8080/api/sample-items       # [] : l'exemple fonctionne et la base est vide
+```
+
+Le démarrage avec `jeton-fictif` affiche un avertissement dans le journal. N'activez jamais ces profils
+en production. **Avec un vrai jeton**, ajoutez `-H "Authorization: Bearer <jeton>"` : ce jeton est
+toujours vérifié, même avec le profil `jeton-fictif`. Détails : [docs/securite.md](docs/securite.md),
+§ 3.
 
 - Swagger UI : http://localhost:8080/swagger-ui.html
 - Description OpenAPI : http://localhost:8080/v3/api-docs
@@ -249,7 +275,7 @@ répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows 
 | Variable | Rôle | Valeur du modèle | En local | Secret |
 | --- | --- | --- | --- | --- |
 | `APP_PORT` | Port HTTP de l'application | `8080` | `8080` | non |
-| `SPRING_PROFILES_ACTIVE` | Profil Spring | `local` | `local` | non |
+| `SPRING_PROFILES_ACTIVE` | Profils Spring | `local` | `local`, ou `local,jeton-fictif,bouchon` sans compte ni Kernel ([§ 4.6](#46-vérifier)) | non |
 | `APP_HOST` | Domaine de production (Traefik) | `demo.yowyob.com` | inutilisée | non |
 | `APP_PATH_PREFIX` | Chemin de l'API derrière Traefik | `/smartexpense-api` | inutilisée | non |
 | `CONTAINER_NAME` | Nom du conteneur de production | `smart-expense` | inutilisée | non |
@@ -270,8 +296,10 @@ répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows 
 | `KERNEL_API_KEY` | Clé de la ClientApplication | vide | fournie par P1 | **oui** |
 | `KERNEL_TENANT_ID` | Tenant | `11111111-1111-1111-1111-111111111111` (fictif) | inchangée, jusqu'au vrai tenant fourni par YowYob | non |
 
-- Le profil `local` n'a pas encore de fichier `application-local.yml`. Il servira notamment au
-  ContexteUtilisateur fictif, tant que la vérification du jeton n'est pas prête.
+- Les profils `local`, `jeton-fictif` et `bouchon` n'ont pas de fichier `application-*.yml` : leurs
+  réglages sont dans le code, avec des valeurs par défaut qui conviennent.
+- Les réglages facultatifs de la sécurité et du cache (`SMARTEXPENSE_SECURITE_…`,
+  `SMARTEXPENSE_CACHE_DUREEKERNEL`) sont décrits dans [docs/securite.md](docs/securite.md), § 7.
 - `FEATURES.md` cite aussi `SWAGGER_SERVER_URL` et `LIQUIBASE_ENABLED` : `application.yml` ne les lit
   pas, les définir n'a aucun effet.
 - En production, ces valeurs viennent du Vault de Yowyob ([§ 11](#11-production-yowyob)).
@@ -284,17 +312,21 @@ src/main/java/com/yowyob/smartexpense/
 ├── domain/model/                     objets métier, sans dépendance à Spring
 ├── application/
 │   ├── port/in/                      cas d'usage offerts (interfaces et commandes)
-│   ├── port/out/                     besoins du métier (persistance, Kernel…)
+│   ├── port/out/                     besoins du métier (persistance, journal ; Kernel dans kernel/)
+│   ├── securite/                     ContexteUtilisateur et matrice des permissions
 │   └── service/                      implémentation des cas d'usage
 ├── adapter/
-│   ├── in/web/                       contrôleurs REST et format des erreurs
+│   ├── in/web/                       contrôleurs REST, format des erreurs, corrélation
+│   ├── in/web/securite/              lecture du jeton, /api/moi, jeton fictif
 │   ├── out/persistence/              R2DBC : entités, dépôts, adaptateurs des ports
-│   └── out/kernel/                   clients HTTP du Kernel
-└── config/                           configuration Spring
+│   ├── out/kernel/                   appels typés au Kernel (AppelKernel) et cache Redis
+│   └── out/kernel/bouchon/           réponses d'essai du profil bouchon
+└── config/                           configuration Spring : sécurité, cache, OpenAPI…
 src/main/resources/
 ├── application.yml                   configuration, alimentée par les variables d'environnement
-└── db/changelog/db.changelog-master.yaml   migrations Liquibase
+└── db/changelog/                     migrations Liquibase : db.changelog-master.yaml, puis changes/
 src/test/java/…                       tests, dans la même arborescence
+docs/securite.md                      guide de la sécurité et des appels au Kernel
 ```
 
 Les dépendances vont de l'extérieur vers le centre : `adapter` → `application` → `domain`. Le domaine
@@ -304,18 +336,28 @@ n'importe ni Spring ni R2DBC, et un service ne connaît que des ports, jamais un
 
 1. le modèle dans `domain/model`, avec ses règles et leurs tests unitaires ;
 2. le cas d'usage dans `application/port/in`, et ses besoins dans `application/port/out` ;
-3. le service dans `application/service` ;
+3. le service dans `application/service`, qui exige d'abord la permission
+   (`ctx.exiger(Permission.…)`), puis ne touche que les données du tenant et de l'organisation du
+   contexte ;
 4. la persistance dans `adapter/out/persistence`, avec un nouveau changeSet Liquibase ;
-5. le contrôleur dans `adapter/in/web`.
+5. le contrôleur dans `adapter/in/web`, qui reçoit le `ContexteUtilisateur` et le passe au cas
+   d'usage.
 
-L'exemple `SampleItem` montre ce découpage mais ne sert pas de modèle : il lit le tenant dans l'en-tête
-`X-Tenant-Id`, ce que nos règles interdisent. L'organisation et l'utilisateur viendront du jeton vérifié
-(ContexteUtilisateur, lot A). L'exemple sera supprimé dès que la première API `/depenses` fonctionnera.
+Les exemples de code sont dans [docs/securite.md](docs/securite.md), § 2.
+
+L'exemple `SampleItem` montre ce découpage. Son contrôleur prend le tenant dans le `ContexteUtilisateur`,
+tiré du jeton vérifié, et son adaptateur crée une ligne avec `R2dbcEntityTemplate.insert()` (pièges de
+R2DBC : [docs/securite.md](docs/securite.md), § 5). Il reste incomplet : il n'exige aucune permission, et
+sa table n'a pas de colonne `organisation_id`. L'exemple sera supprimé dès que la première API
+`/depenses` fonctionnera.
 
 **Liquibase**
 
 - Le schéma ne change que par un nouveau changeSet. Ne modifiez jamais un changeSet déjà appliqué :
   Liquibase vérifie sa somme de contrôle et l'application refuse alors de démarrer.
+- Un nouveau changeSet va dans son propre fichier de `db/changelog/changes/`, nommé par la date,
+  l'heure et le module, par exemple `20261228-1000-s1-categories.yaml`. `db.changelog-master.yaml` les
+  charge tous, dans l'ordre alphabétique des noms.
 - Ne renommez pas `001-initial-schema` ni son auteur `yowyob-initializr` : Liquibase identifie un
   changeSet par ce couple et le rejouerait sur les bases existantes.
 - P3 (lot B) tient le schéma : prévenez-le avant d'ajouter ou de modifier une table.
@@ -335,6 +377,10 @@ mvn verify    # tests, rapport de couverture et contrôle du palier : ce que lan
 - `mvn verify` échoue si la couverture des lignes est sous le palier `couverture.minimum` de `pom.xml` :
   0.10 au sprint 0, 0.40 à la fin du sprint 2, 0.60 à la fin du sprint 4, 0.70 au sprint 6
   (ENF-KSM-38). P10 relève le palier ; personne ne le baisse.
+- Les tests de persistance sur un vrai PostgreSQL (`JournalR2dbcAdapterTest`,
+  `SampleItemRepositoryAdapterTest`) ne tournent que sur demande, car la CI n'a pas de base. Lancez
+  l'application une fois pour appliquer les migrations, chargez le `.env` ([§ 4.5](#45-charger-le-env-et-lancer-lapplication)),
+  puis lancez `SMARTEXPENSE_TESTS_POSTGRES=oui mvn test`.
 
 | Workflow | Déclenchement | Ce qu'il fait |
 | --- | --- | --- |
@@ -376,8 +422,17 @@ ETAPES='{"maven":{"outcome":"failure"}}' STATUT_JOB=failure node scripts/rapport
 
 ## 8. Kernel Yowyob
 
-Le backend appelle le Kernel par les clients de `adapter/out/kernel`. Chaque requête porte les en-têtes
-`X-Client-Id`, `X-Api-Key` et `X-Tenant-Id`, tirés des variables `KERNEL_*`. La liste des endpoints de
+Le backend appelle le Kernel par les ports de `application/port/out/kernel` (organisation,
+notifications, fichiers). Leurs adaptateurs, dans `adapter/out/kernel`, passent tous par
+`AppelKernel`. Chaque appel porte :
+
+- `X-Client-Id` et `X-Api-Key`, tirés des variables `KERNEL_*` ;
+- le jeton de l'utilisateur, relayé tel quel ;
+- `X-Tenant-Id` et `X-Organization-Id`, tirés de ce jeton ;
+- l'`X-Correlation-Id` de la requête.
+
+Le mode d'emploi est dans [docs/securite.md](docs/securite.md), § 6. Les clients générés
+`*KernelClient`, qui rendent du JSON brut, ne servent plus au nouveau code. La liste des endpoints de
 chaque service est dans [API_USAGE.md](API_USAGE.md).
 
 | | Développement | Production |
@@ -398,8 +453,9 @@ il viendra avec le déploiement.
 pas de jeton à l'application (pas de `client_credentials`) : un appel fait pour un utilisateur porte son
 jeton, en plus des en-têtes ci-dessus. Les endpoints liés à une organisation, comme ceux des
 notifications, exigent aussi l'en-tête `X-Organization-Id`, et le Kernel vérifie que l'organisation est
-abonnée au service. Jusqu'à la connexion par SSO, travaillez avec le bouchon du Kernel que livre P1
-(lot A).
+abonnée au service. Un traitement sans utilisateur, comme un consommateur Kafka, ne peut donc pas
+encore appeler le Kernel ([docs/securite.md](docs/securite.md), § 9). Jusqu'à la connexion par SSO,
+travaillez avec le profil `bouchon` ([§ 4.6](#46-vérifier)).
 
 **Règles de sécurité**
 
@@ -474,6 +530,10 @@ Le `.env` de production n'est jamais commité. Un DevOps le crée avec le playbo
 `yowyob/deployment-platform/ansible/playbooks/provision-env.yml` à partir d'un Ansible Vault situé
 hors du dépôt. Seul `.env.example`, sans secret, est versionné.
 
+En production, `SPRING_PROFILES_ACTIVE` ne contient jamais `jeton-fictif` ni `bouchon`. Le premier
+donnerait toutes les permissions aux requêtes venues de la machine elle-même ; le second couperait
+l'application du Kernel.
+
 ## 12. Dépannage
 
 | Symptôme | Cause probable | Solution |
@@ -486,13 +546,20 @@ hors du dépôt. Seul `.env.example`, sans secret, est versionné.
 | `password authentication failed for user "smart-expense"` | `DB_PASSWORD` diffère du mot de passe fixé à la création du volume | Reprendre ce mot de passe, ou recréer le conteneur et son volume (les données sont perdues) |
 | `port is already allocated` au `docker run` | Port déjà pris sur le poste | Choisir un autre port dans la commande et dans le `.env` |
 | `Port 8080 was already in use` | Une autre application écoute sur 8080 | Mettre `APP_PORT=8081` dans le `.env`, ou arrêter l'autre application |
-| `/actuator/health` répond `503` et `DOWN` | Redis injoignable | Vérifier le conteneur `smartexpense-redis`, `REDIS_HOST` et `REDIS_PORT` |
+| `/actuator/health` répond `503` et `DOWN`, parfois après 60 s | Redis injoignable ; l'API continue de répondre, en lisant le Kernel sans cache | Vérifier le conteneur `smartexpense-redis`, `REDIS_HOST` et `REDIS_PORT` |
 | `DOWN`, et `Elasticsearch health check failed` dans le journal | `ELASTICSEARCH_URI` absente au lieu de vide, par exemple après un chargement par PowerShell | Sans gravité : lancer depuis VS Code ou Bash pour retrouver `UNKNOWN` |
 | `elasticsearch` à `UNKNOWN` dans la santé | `ELASTICSEARCH_URI` est vide | Normal tant que l'Elasticsearch partagé n'est pas ouvert |
-| `400`, « Required header 'X-Tenant-Id' is not present. » | L'exemple `/api/sample-items` exige cet en-tête | Ajouter `-H "X-Tenant-Id: …"` (exemple seulement) |
+| `401` sur `/api/…`, avec `WWW-Authenticate: Bearer` | Requête sans jeton | En local, lancer avec le profil `jeton-fictif` ([§ 4.6](#46-vérifier)) ; sinon, ajouter `-H "Authorization: Bearer <jeton>"` |
+| `401`, avec `error="invalid_token"` | Jeton faux, expiré, ou émis par un autre que le Kernel | Se reconnecter pour obtenir un jeton neuf |
+| `403`, avec `details.manquants` | Le jeton ne dit pas pour quelle organisation l'utilisateur agit | Choisir une organisation sur Yowyob One ID, puis recommencer ; si le refus persiste, comparer avec `details.champsDuJeton` ([docs/securite.md](docs/securite.md), § 8) |
+| `403`, avec `details.permission` | Le jeton n'a pas la permission requise | Normal si le rôle ne la prévoit pas : voir la matrice dans [docs/securite.md](docs/securite.md), § 4 |
+| `502`, « Le Kernel a renvoyé une réponse inattendue. » | Le Kernel a refusé l'appel, souvent par un `401` : clé, application ou jeton refusés, par exemple le jeton fictif sans le profil `bouchon` | Avec `jeton-fictif`, ajouter le profil `bouchon` ; sinon, lire le journal du serveur, qui donne le statut du Kernel et l'`X-Correlation-Id` |
+| `503`, « La vérification du jeton est momentanément impossible… » | Le backend ne peut pas lire les clés publiques du Kernel : Kernel injoignable, ou sans réponse en 5 s | Réessayer ; si cela dure, vérifier `KERNEL_BASE_URL` et que le Kernel de dev répond |
+| `503` ou `504`, « Le Kernel est momentanément indisponible… » ou « … n'a pas répondu à temps… » | Un appel au Kernel a échoué : Kernel injoignable, saturé (`429`, `503`) ou sans réponse en 10 s | Réessayer ; en local sans Kernel, ajouter le profil `bouchon` |
+| `400`, « Failed to read HTTP message », avec un texte accentué | Sous Windows, `curl -d '…'` n'envoie pas le texte en UTF-8 | Écrire le corps dans un fichier UTF-8 et l'envoyer par `--data-binary @fichier.json` |
 | Kernel : `401 invalid_client` | `KERNEL_BASE_URL` vise le Kernel de production, ou clé erronée | Mettre `https://kernel-core-dev.yowyob.com` ; vérifier `KERNEL_API_KEY` |
-| Kernel : `403`, « droits insuffisants pour cette action » | Appel sans jeton d'utilisateur | Transmettre le jeton de l'utilisateur ; d'ici la connexion par SSO, utiliser le bouchon |
-| Kernel : `400`, « X-Organization-Id is required… » | Endpoint lié à une organisation | Ajouter l'en-tête `X-Organization-Id` |
+| Kernel : `403`, « droits insuffisants pour cette action » | Appel sans jeton d'utilisateur, par exemple hors d'une requête | Appeler le Kernel par `AppelKernel`, qui relaie le jeton ; d'ici la connexion par SSO, utiliser le profil `bouchon` |
+| Kernel : `400`, « X-Organization-Id is required… » | Endpoint lié à une organisation, appelé sans cet en-tête | Appeler le Kernel par `AppelKernel`, qui l'ajoute à chaque appel |
 | Kernel : `403`, « Organization is not subscribed to service … » | Organisation non abonnée à ce service | Demander l'abonnement à YowYob, via P1 |
 | `UnknownHostException` sur `kernel-dev.yowyob.com` | Adresse inexistante | Utiliser une adresse du tableau du [§ 8](#8-kernel-yowyob) |
 | Les valeurs du `.env` sont ignorées | Spring Boot ne lit pas le fichier `.env` | Le charger comme au [§ 4.5](#45-charger-le-env-et-lancer-lapplication) |
@@ -509,6 +576,10 @@ Ces deux documents sont partagés avec l'équipe ; demandez le lien si vous ne l
 
 Dans le dépôt :
 
+- [docs/securite.md](docs/securite.md) : sécurité de l'API, appels au Kernel, journal, réglages et
+  pièges de R2DBC ;
+- [docs/kernel/catalogue-permissions.json](docs/kernel/catalogue-permissions.json) : catalogue des
+  permissions et des rôles à soumettre au Kernel ;
 - [API_USAGE.md](API_USAGE.md) : services et endpoints du Kernel consommés ;
 - [FEATURES.md](FEATURES.md) : options choisies à la génération, et leurs variables ;
 - `.yowyob/` : contrat de génération et d'infrastructure (`infrastructure.yaml`, `project.yaml`).
