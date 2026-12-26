@@ -95,7 +95,7 @@ class SampleItemControllerTest {
         verify(useCase).create(new CreateSampleItemCommand(TENANT, "Premier"));
     }
 
-    /** Un nom vide doit produire une erreur normalisée, pas une trace. */
+    /** Un nom vide doit produire une erreur normalisée, avec le champ en cause, pas une trace. */
     @Test
     void invalidPayloadIsRejectedWithNormalizedError() {
         webTestClient.mutateWith(jeton()).post()
@@ -104,7 +104,9 @@ class SampleItemControllerTest {
                 .exchange()
                 .expectStatus().isBadRequest()
                 .expectBody()
-                .jsonPath("$.success").isEqualTo(false);
+                .jsonPath("$.success").isEqualTo(false)
+                .jsonPath("$.message").isEqualTo("La requête est invalide.")
+                .jsonPath("$.details.name").isNotEmpty();
     }
 
     /** Jeton sans organisation choisie : 403 avec le champ manquant, et non 500. */

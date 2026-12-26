@@ -4,15 +4,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.yowyob.smartexpense.application.securite.AccesRefuseException;
 import com.yowyob.smartexpense.application.securite.Permission;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.validation.MapBindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.support.WebExchangeBindException;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 
@@ -57,6 +72,56 @@ class ApiExceptionHandlerTest {
         .expectStatus().isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR)
         .expectBody()
         .jsonPath("$.message").isEqualTo("Une erreur interne est survenue.");
+  }
+
+  /** Chaque champ fautif et son message, pour que le front les affiche à côté des champs. */
+  @Test
+  void champsInvalidesDonnent400AvecChaqueChamp() {
+    client.post().uri("/saisies")
+        .bodyValue(Map.of("libelle", " ", "montant", -5))
+        .exchange()
+        .expectStatus().isBadRequest()
+        .expectBody()
+        .jsonPath("$.status").isEqualTo(400)
+        .jsonPath("$.message").isEqualTo("La requête est invalide.")
+        .jsonPath("$.details.libelle").isEqualTo("Le libellé est obligatoire.")
+        .jsonPath("$.details.montant").isEqualTo("Le montant doit être positif.");
+  }
+
+  /**
+   * Une contrainte sur un paramètre passe par la validation de méthode, qui rapporte aussi les
+   * champs du corps. Le paramètre garde le nom que le client écrit (n), pas celui du code.
+   */
+  @Test
+  void contrainteSurUnParametreDonneAussiLeDetail() {
+    client.post().uri("/saisies-limitees?n=50")
+        .bodyValue(Map.of("libelle", " ", "montant", 10))
+        .exchange()
+        .expectStatus().isBadRequest()
+        .expectBody()
+        .jsonPath("$.message").isEqualTo("La requête est invalide.")
+        .jsonPath("$.details.n").isEqualTo("Dix au plus.")
+        .jsonPath("$.details.libelle").isEqualTo("Le libellé est obligatoire.")
+        .jsonPath("$.details.montant").doesNotExist();
+  }
+
+  /** Une contrainte sur toute la requête dit ce qui ne va pas mieux que le message général. */
+  @Test
+  void uneErreurSurToutLaRequeteDevientLeMessage() throws NoSuchMethodException {
+    MapBindingResult erreurs = new MapBindingResult(new HashMap<>(), "saisie");
+    erreurs.reject("Periode", "La date de fin précède la date de début.");
+    erreurs.rejectValue("libelle", "NotBlank", "Le libellé est obligatoire.");
+    MethodParameter parametre = new MethodParameter(
+        ControleurQuiEchoue.class.getDeclaredMethod("saisir", Saisie.class), 0);
+
+    ResponseEntity<Map<String, Object>> reponse = new ApiExceptionHandler()
+        .handleValidation(new WebExchangeBindException(parametre, erreurs))
+        .block();
+
+    assertThat(reponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(reponse.getBody())
+        .containsEntry("message", "La date de fin précède la date de début.")
+        .containsEntry("details", Map.of("libelle", "Le libellé est obligatoire."));
   }
 
   /** Le client ne voit pas le statut du Kernel, mais ce qu'il signifie pour lui. */
@@ -113,5 +178,23 @@ class ApiExceptionHandlerTest {
     Mono<String> panne() {
       return Mono.error(new IllegalStateException("détail interne à ne pas montrer"));
     }
+
+    @PostMapping("/saisies")
+    Mono<String> saisir(@Valid @RequestBody Saisie saisie) {
+      return Mono.just("enregistrée");
+    }
+
+    @PostMapping("/saisies-limitees")
+    Mono<String> saisirAvecLimite(
+        @RequestParam(name = "n", defaultValue = "1") @Max(value = 10, message = "Dix au plus.") int nombre,
+        @Valid @RequestBody Saisie saisie) {
+      return Mono.just("enregistrée");
+    }
+  }
+
+  record Saisie(
+      @NotBlank(message = "Le libellé est obligatoire.") String libelle,
+      @NotNull(message = "Le montant est obligatoire.")
+      @Positive(message = "Le montant doit être positif.") BigDecimal montant) {
   }
 }
