@@ -44,6 +44,10 @@ Situation au 23 décembre 2026.
 - L'application démarre avec un PostgreSQL et un Redis locaux ; Liquibase crée le schéma au démarrage.
 - Santé (`/actuator/health`, sondes `liveness` et `readiness`) et documentation OpenAPI (Swagger UI).
 - L'exemple généré `/api/sample-items` (GET et POST).
+- Les prévisions (S7), `/api/previsions` : lister, créer, modifier, annuler. Chaque changement est
+  tracé dans le journal (`prevision.creee`, `.modifiee`, `.annulee`, `.realisee`).
+- Avec le profil `bouchon` : la situation des budgets (`/api/budgets/situations`) et le budget disponible
+  pour l'eShop (`/api/budgets/disponible`), sur des budgets d'exemple en attendant S5 (P6).
 - Les clients Kernel génériques : roles, auth, notification, organization, file.
 - Kafka, Redis et Elasticsearch : dépendances et variables en place.
 - La CI GitHub Actions : tests et couverture à chaque push.
@@ -51,7 +55,8 @@ Situation au 23 décembre 2026.
 **Ce qui reste à faire** (détail dans le document de répartition, § 13)
 
 - La sécurité : aucune vérification du jeton pour l'instant (Spring Security, lot A).
-- Le métier : aucun module encore (dépenses, budgets, validation…).
+- Le métier : tous les autres modules (dépenses, budgets, validation…).
+- La réalisation d'une prévision : `RealiserPrevisionUseCase` est prêt, S3 (P4) doit l'appeler.
 - Les clients Kernel typés ; aucun client n'est encore appelé.
 - Le code qui utilise Kafka (événements eShop), Redis (cache) et Elasticsearch (recherche).
 - Les règles de protection de la branche `main`, pas encore actives.
@@ -249,7 +254,7 @@ répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows 
 | Variable | Rôle | Valeur du modèle | En local | Secret |
 | --- | --- | --- | --- | --- |
 | `APP_PORT` | Port HTTP de l'application | `8080` | `8080` | non |
-| `SPRING_PROFILES_ACTIVE` | Profil Spring | `local` | `local` | non |
+| `SPRING_PROFILES_ACTIVE` | Profil Spring | `local` | `local,bouchon,jeton-fictif` pour essayer sans compte, budgets d'exemple compris | non |
 | `APP_HOST` | Domaine de production (Traefik) | `demo.yowyob.com` | inutilisée | non |
 | `APP_PATH_PREFIX` | Chemin de l'API derrière Traefik | `/smartexpense-api` | inutilisée | non |
 | `CONTAINER_NAME` | Nom du conteneur de production | `smart-expense` | inutilisée | non |
@@ -270,8 +275,8 @@ répond `[]` : l'exemple généré fonctionne et la base est vide. Sous Windows 
 | `KERNEL_API_KEY` | Clé de la ClientApplication | vide | fournie par P1 | **oui** |
 | `KERNEL_TENANT_ID` | Tenant | `11111111-1111-1111-1111-111111111111` (fictif) | inchangée, jusqu'au vrai tenant fourni par YowYob | non |
 
-- Le profil `local` n'a pas encore de fichier `application-local.yml`. Il servira notamment au
-  ContexteUtilisateur fictif, tant que la vérification du jeton n'est pas prête.
+- Le profil `jeton-fictif` prête un utilisateur aux requêtes locales sans jeton. **Jamais en production**
+  (voir [docs/securite.md](docs/securite.md)).
 - `FEATURES.md` cite aussi `SWAGGER_SERVER_URL` et `LIQUIBASE_ENABLED` : `application.yml` ne les lit
   pas, les définir n'a aucun effet.
 - En production, ces valeurs viennent du Vault de Yowyob ([§ 11](#11-production-yowyob)).
@@ -293,7 +298,9 @@ src/main/java/com/yowyob/smartexpense/
 └── config/                           configuration Spring
 src/main/resources/
 ├── application.yml                   configuration, alimentée par les variables d'environnement
-└── db/changelog/db.changelog-master.yaml   migrations Liquibase
+└── db/changelog/
+    ├── db.changelog-master.yaml      liste des migrations Liquibase, à ne plus modifier
+    └── changes/                      une migration par fichier : AAAAMMJJ-HHMM-<module>-<sujet>.yaml
 src/test/java/…                       tests, dans la même arborescence
 ```
 

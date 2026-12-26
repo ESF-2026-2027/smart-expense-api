@@ -1,11 +1,14 @@
 package com.yowyob.smartexpense.adapter.in.web;
 
 import com.yowyob.smartexpense.adapter.in.web.securite.JetonIncompletException;
+import com.yowyob.smartexpense.application.erreur.IntrouvableException;
 import com.yowyob.smartexpense.application.securite.AccesRefuseException;
+import com.yowyob.smartexpense.domain.model.ConflitException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -72,6 +75,27 @@ public class ApiExceptionHandler {
         return Mono.just(ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(body(HttpStatus.FORBIDDEN, exception.getMessage(),
                         Map.of("permission", exception.permission().code()))));
+    }
+
+    @ExceptionHandler(IntrouvableException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleIntrouvable(IntrouvableException exception) {
+        return Mono.just(ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(body(HttpStatus.NOT_FOUND, exception.getMessage(), null)));
+    }
+
+    @ExceptionHandler(ConflitException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleConflit(ConflitException exception) {
+        return Mono.just(ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(body(HttpStatus.CONFLICT, exception.getMessage(), null)));
+    }
+
+    /** Deux personnes ont modifié le même objet en même temps : la seconde doit relire avant d'agir. */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> handleModificationConcurrente(
+            OptimisticLockingFailureException exception) {
+        return Mono.just(ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(body(HttpStatus.CONFLICT,
+                        "Cet élément vient d'être modifié. Actualisez, puis réessayez.", null)));
     }
 
     /**

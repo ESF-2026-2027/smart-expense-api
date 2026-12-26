@@ -1,0 +1,42 @@
+databaseChangeLog:
+  - changeSet:
+      id: 20261223-2000-s7-previsions
+      author: p7
+      changes:
+        - createTable:
+            tableName: previsions
+            remarks: Dépenses prévisionnelles (S7)
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: tenant_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: organisation_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: auteur_id, type: varchar(255), constraints: { nullable: false } }
+              # Texte en attendant la table des catégories de P3 (S1), qui en fera une clé étrangère.
+              - column: { name: categorie, type: varchar(100), constraints: { nullable: false } }
+              - column: { name: libelle, type: varchar(200), constraints: { nullable: false } }
+              - column: { name: montant, type: "numeric(14,2)", constraints: { nullable: false } }
+              - column: { name: date_prevue, type: date, constraints: { nullable: false } }
+              - column: { name: statut, type: varchar(20), constraints: { nullable: false } }
+              # Dépense réelle qui a réalisé la prévision. Clé étrangère à ajouter avec la table de P3.
+              - column: { name: depense_id, type: uuid }
+              - column: { name: cree_le, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: version, type: bigint, constraints: { nullable: false } }
+        - createIndex:
+            tableName: previsions
+            indexName: ix_previsions_organisation_date
+            columns:
+              - column: { name: tenant_id }
+              - column: { name: organisation_id }
+              - column: { name: date_prevue }
+        # Une dépense réelle ne réalise qu'une prévision.
+        - addUniqueConstraint:
+            tableName: previsions
+            columnNames: depense_id
+            constraintName: uk_previsions_depense
+        - sql:
+            sql: >
+              ALTER TABLE previsions
+              ADD CONSTRAINT ck_previsions_montant CHECK (montant > 0),
+              ADD CONSTRAINT ck_previsions_statut CHECK (
+              (statut = 'REALISEE' AND depense_id IS NOT NULL)
+              OR (statut IN ('PREVUE', 'ANNULEE') AND depense_id IS NULL))
