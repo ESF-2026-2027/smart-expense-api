@@ -5,14 +5,25 @@ services:
       - "${APP_PORT:-8080}:8080"
     env_file:
       - .env
-    # Le .env sert aussi au lancement depuis l'IDE (base sur localhost). Dans Compose, le conteneur joint
-    # le service postgres par le réseau interne et écoute sur 8080, le port du healthcheck du Dockerfile.
+    # Le .env sert aussi au lancement depuis l'IDE (base et Redis sur localhost). Dans Compose, le
+    # conteneur joint les services postgres et redis par le réseau interne, et écoute sur 8080, le port
+    # du healthcheck du Dockerfile. La base, l'utilisateur et le mot de passe reprennent les valeurs du
+    # service postgres, avec les mêmes valeurs par défaut : si DB_PASSWORD est vide, les deux prennent
+    # dev-password. Le Redis de Compose n'a pas de mot de passe.
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
+      DB_NAME: "${DB_NAME:-smart-expense}"
+      DB_USERNAME: "${DB_USERNAME:-smart-expense}"
+      DB_PASSWORD: "${DB_PASSWORD:-dev-password}"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
       APP_PORT: "8080"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   postgres:
@@ -31,3 +42,16 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    # Simple cache des lectures du Kernel : sans sauvegarde sur disque, il repart vide à chaque démarrage.
+    command: ["redis-server", "--save", ""]
+    # Publié pour redis-cli, sur localhost seulement et hors de 6379 et 6380, souvent déjà pris par un
+    # autre projet ou par le conteneur smartexpense-redis. L'application n'en a pas besoin.
+    ports:
+      - "127.0.0.1:6381:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
